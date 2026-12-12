@@ -1,25 +1,42 @@
 #include <math.h>
 
-// the LaunchControl knobs start at 41, hence that is the lowest CC value we use
-const byte CC_LOWER_INTENSITY = 41; // Lower intensity floor (0-127), prevents full black
-const byte CC_UPPER_INTENSITY = 42; // Upper intensity (0-127)
-const byte CC_FREQUENCY = 43;       // Strobe frequency 0-50 Hz, logarithmic (0 Hz = frozen phase)
-const byte CC_DUTYCYCLE = 44;       // Strobe duty cycle (0-127), default ~50%
-const byte CC_RISING_EDGE = 45;     // Rising edge steepness (0-127), 127 = instant, 64 = linear
-const byte CC_FALLING_EDGE = 46;    // Falling edge steepness (0-127), 127 = instant, 64 = linear
+// Each PWM pin has 6 MIDI CC parameters:
+//   base+1: frequency (0-127), logarithmic 0.1-50 Hz, 0 Hz = frozen phase
+//   base+2: lower intensity (0-127), prevents full black
+//   base+3: upper intensity (0-127)
+//   base+4: duty cycle (0-127), default ~50%
+//   base+5: rising edge steepness (0-127), 127 = instant, 64 = linear
+//   base+6: falling edge steepness (0-127), 127 = instant, 64 = linear
+// CC bases by pin: 3->10, 4->20, 6->30, 9->40, 10->50, 16->60, 17->70, 20->80, 22->90, 23->100
 
-int ledPin = 13;    // for feedback to the user
-int strobePin = 16; // connected to a MOSFET that controls the stroboscope 
+const uint8_t PWM_PINS[] = {3, 4, 6, 9, 10, 16, 17, 20, 22, 23};
+const uint8_t NUM_CHANNELS = sizeof(PWM_PINS) / sizeof(PWM_PINS[0]);
+const uint8_t CC_BASE_OFFSET = 10;  // the first group of MIDI CC numbers goes from 11-16
+const uint8_t CC_STRIDE = 10;       // the second group of MIDI numbers starts 10 higher
 
-uint8_t lowerIntensity = 0;
-uint8_t upperIntensity = 255;
-uint8_t frequency = 64;
-uint8_t dutyCycle = 64;  // ~50%
-uint8_t risingEdgeSteepness = 127;
-uint8_t fallingEdgeSteepness = 127;
+const uint8_t PARAM_FREQUENCY = 1;
+const uint8_t PARAM_LOWER     = 2;
+const uint8_t PARAM_UPPER     = 3;
+const uint8_t PARAM_DUTY      = 4;
+const uint8_t PARAM_RISING    = 5;
+const uint8_t PARAM_FALLING   = 6;
+
+int ledPin = 13; // for feedback to the user
+
+struct Channel {
+  uint8_t pin;
+  uint8_t lowerIntensity;
+  uint8_t upperIntensity;
+  uint8_t frequency;
+  uint8_t dutyCycle;
+  uint8_t risingEdgeSteepness;
+  uint8_t fallingEdgeSteepness;
+  float phaseDeg;
+  unsigned long lastUs;
+};
+
+Channel channels[NUM_CHANNELS];
 bool gate = true;
-float phaseDeg = 0.0f;
-unsigned long lastUs = 0;
 
 IntervalTimer blinkTimer;
 
@@ -45,8 +62,8 @@ float edgeShape(float x, uint8_t steepness) {
   return powf(x, exponent);
 }
 
-void applyOutput() {
-  float duty = dutyCycle / 127.0f; // 0..1
+void applyOutput(Channel &ch) {
+  float duty = ch.dutyCycle / 127.0f; // 0..1
   float level01;
 
   if (duty <= 0.0f) {
@@ -54,51 +71,86 @@ void applyOutput() {
   } else if (duty >= 1.0f) {
     level01 = 1.0f;
   } else {
-    float p = phaseDeg / 360.0f; // 0..1
+    float p = ch.phaseDeg / 360.0f; // 0..1
     if (p < duty) {
-      level01 = edgeShape(p / duty, risingEdgeSteepness); // rise during on-phase
+      level01 = edgeShape(p / duty, ch.risingEdgeSteepness); // rise during on-phase
     } else {
-      level01 = 1.0f - edgeShape((p - duty) / (1.0f - duty), fallingEdgeSteepness); // fall during off-phase
+      level01 = 1.0f - edgeShape((p - duty) / (1.0f - duty), ch.fallingEdgeSteepness); // fall during off-phase
     }
   }
 
-  float out = lowerIntensity + (upperIntensity - lowerIntensity) * level01;
+  float out = ch.lowerIntensity + (ch.upperIntensity - ch.lowerIntensity) * level01;
   if (out < 0.0f) out = 0.0f;
   if (out > 255.0f) out = 255.0f;
-  analogWrite(strobePin, gate ? (int)(out + 0.5f) : 0);
+  analogWrite(ch.pin, gate ? (int)(out + 0.5f) : 0);
 }
 
 void handleControlChange(byte channel, byte control, byte value) {
-  if (control == CC_UPPER_INTENSITY) {
-    upperIntensity = map(value, 0, 127, 0, 255);
-  } else if (control == CC_LOWER_INTENSITY) {
-    lowerIntensity = map(value, 0, 127, 0, 255);
-  } else if (control == CC_FREQUENCY) {
-    frequency = value;
-  } else if (control == CC_DUTYCYCLE) {
-    dutyCycle = value;
-  } else if (control == CC_RISING_EDGE) {
-    risingEdgeSteepness = value;
-  } else if (control == CC_FALLING_EDGE) {
-    fallingEdgeSteepness = value;
+  for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
+    int base = CC_BASE_OFFSET + i * CC_STRIDE;
+    int param = (int)control - base;
+    if (param < 0 || param > 5) continue;
+
+    Channel &ch = channels[i];
+    switch (param) {
+      case PARAM_LOWER:
+        ch.lowerIntensity = map(value, 0, 127, 0, 255);
+        break;
+      case PARAM_UPPER:
+        ch.upperIntensity = map(value, 0, 127, 0, 255);
+        break;
+      case PARAM_FREQUENCY:
+        ch.frequency = value;
+        break;
+      case PARAM_DUTY:
+        ch.dutyCycle = value;
+        break;
+      case PARAM_RISING:
+        ch.risingEdgeSteepness = value;
+        break;
+      case PARAM_FALLING:
+        ch.fallingEdgeSteepness = value;
+        break;
+    }
+    applyOutput(ch);
+    return;
   }
-  applyOutput();
 }
 
 void handleNoteOn(byte channel, byte note, byte velocity) {
   gate = true;
-  applyOutput();
+  for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
+    applyOutput(channels[i]);
+  }
 }
 
 void handleNoteOff(byte channel, byte note, byte velocity) {
   gate = false;
-  applyOutput();
+  for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
+    applyOutput(channels[i]);
+  }
 }
 
 void setup() {
-  pinMode(strobePin, OUTPUT);
   pinMode(ledPin, OUTPUT);
-  analogWriteFrequency(strobePin, 3750000);
+
+  unsigned long now = micros();
+  for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
+    Channel &ch = channels[i];
+    ch.pin = PWM_PINS[i];
+    ch.lowerIntensity = 0;
+    ch.upperIntensity = 255;
+    ch.frequency = 64;
+    ch.dutyCycle = 64; // ~50%
+    ch.risingEdgeSteepness = 127;
+    ch.fallingEdgeSteepness = 127;
+    ch.phaseDeg = 0.0f;
+    ch.lastUs = now;
+
+    pinMode(ch.pin, OUTPUT);
+    analogWriteFrequency(ch.pin, 46875);
+  }
+  analogWriteResolution(8);
 
   usbMIDI.setHandleNoteOff(handleNoteOff);
   usbMIDI.setHandleNoteOn(handleNoteOn);
@@ -109,8 +161,11 @@ void setup() {
     delay(100);
   }
 
-  lastUs = micros();
-  applyOutput();
+  now = micros();
+  for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
+    channels[i].lastUs = now;
+    applyOutput(channels[i]);
+  }
 }
 
 void loop() {
@@ -119,18 +174,21 @@ void loop() {
   }
 
   unsigned long now = micros();
-  unsigned long dtUs = now - lastUs;
-  lastUs = now;
+  for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
+    Channel &ch = channels[i];
+    unsigned long dtUs = now - ch.lastUs;
+    ch.lastUs = now;
 
-  float hz = 0.0f;
-  if (frequency > 0) {
-    hz = 0.1f * powf(500.0f, (float)(frequency - 1) / 126.0f); // 1-127 -> ~0.1-50 Hz
-    if (hz < 0.1f) hz = 0.1f;
-    if (hz > 50.0f) hz = 50.0f;
+    float hz = 0.0f;
+    if (ch.frequency > 0) {
+      hz = 0.1f * powf(500.0f, (float)(ch.frequency - 1) / 126.0f); // 1-127 -> ~0.1-50 Hz
+      if (hz < 0.1f) hz = 0.1f;
+      if (hz > 50.0f) hz = 50.0f;
+    }
+
+    ch.phaseDeg += hz * 360.0f * ((float)dtUs / 1000000.0f);
+    if (ch.phaseDeg >= 360.0f) ch.phaseDeg = fmodf(ch.phaseDeg, 360.0f);
+
+    applyOutput(ch);
   }
-
-  phaseDeg += hz * 360.0f * ((float)dtUs / 1000000.0f);
-  if (phaseDeg >= 360.0f) phaseDeg = fmodf(phaseDeg, 360.0f);
-
-  applyOutput();
 }
