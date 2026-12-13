@@ -49,17 +49,18 @@ struct Channel {
 
 Channel channels[NUM_CHANNELS];
 
-IntervalTimer blinkTimer;
-
-void blinkOff() {
-  digitalWrite(ledPin, LOW);
-  blinkTimer.end();
-}
+static unsigned long blinkUntil = 0;
 
 void blinkOnce(long duration) {
   digitalWrite(ledPin, HIGH);
-  blinkTimer.end();
-  blinkTimer.begin(blinkOff, (unsigned long)duration * 1000);  // one-shot: stay on for duration (ms -> us)
+  blinkUntil = micros() + (unsigned long)duration * 1000;  // stay on for duration (ms -> us)
+}
+
+void blinkUpdate() {
+  if (blinkUntil != 0 && (long)(micros() - blinkUntil) >= 0) {
+    digitalWrite(ledPin, LOW);
+    blinkUntil = 0;
+  }
 }
 
 float edgeShape(float x, uint8_t steepness) {
@@ -224,7 +225,9 @@ void setup() {
   usbMIDI.setHandleControlChange(handleControlChange);
 
   for (int i = 0; i < 10; i++) {  // blink at 10 Hz for 1 second
-    blinkOnce(50);
+    digitalWrite(ledPin, HIGH);
+    delay(50);
+    digitalWrite(ledPin, LOW);
     delay(50);
   }
 
@@ -285,6 +288,7 @@ void loop() {
   if (usbMIDI.read()) {
     blinkOnce(10);
   }
+  blinkUpdate();
 
   unsigned long now = micros();
   for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
