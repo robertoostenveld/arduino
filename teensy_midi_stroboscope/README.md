@@ -11,35 +11,42 @@ This is a Teensy LC firmware for controlling a stroboscope/light. It provides a 
 
 ### MIDI mapping
 
-Each PWM pin has 6 CC parameters (1, 2, 3, 4, 5, 6) that are added to the base CC. 
+Each PWM pin has 7 CC parameters (1, 2, 3, 4, 5, 6, 7) that are added to the base CC. 
 The base CC is 10 for pin 3, 20 for pin 4, etc.
 
 | Pin |  CCs    |
 |-----|---------|
-| 3   |  11-16  |
-| 4   |  21-26  |
-| 6   |  31-36  |
-| 9   |  41-46  |
-| 10  |  51-56  |
-| 16  |  61-66  |
-| 17  |  71-76  |
-| 20  |  81-86  |
-| 22  |  91-96  |
-| 23  | 101-106 |
+| all |   1-7   |
+| 3   |  11-17  |
+| 4   |  21-27  |
+| 6   |  31-37  |
+| 9   |  41-47  |
+| 10  |  51-57  |
+| 16  |  61-67  |
+| 17  |  71-77  |
+| 20  |  81-87  |
+| 22  |  91-97  |
+| 23  | 101-107 |
 
 | Offset | Function           | Range / behavior                                             |
 |--------|--------------------|--------------------------------------------------------------|
 | base+1 | Frequency          | 0 = frozen phase; 1-127 logarithmically maps to ~0.1-50 Hz   |
-| base+2 | Lower intensity    | 0-127 maps to 0-255 PWM floor (prevents full black when > 0) |
-| base+3 | Upper intensity    | 0-127 maps to 0-255 PWM ceiling                              |
-| base+4 | Duty cycle         | 0-127 (default 64 ≈ 50%); 0 = fully off, 127 = fully on      |
-| base+5 | Rising edge slope  | 0-127; 127 = instant rise, 64 = linear                       |
-| base+6 | Falling edge slope | 0-127; 127 = instant fall, 64 = linear                       |
+| base+2 | Phase offset       | 0-127 linearly maps to -180°..+180° (64 ≈ 0°, default)        |
+| base+3 | Lower intensity    | 0-127 maps to 0-255 PWM floor (prevents full black when > 0) |
+| base+4 | Upper intensity    | 0-127 maps to 0-255 PWM ceiling                              |
+| base+5 | Duty cycle         | 0-127 (default 64 ≈ 50%); 0 = fully off, 127 = fully on      |
+| base+6 | Rising edge slope  | 0-127; 127 = instant rise, 64 = linear                       |
+| base+7 | Falling edge slope | 0-127; 127 = instant fall, 64 = linear                       |
 
-| MIDI message | Function                           |
-|--------------|------------------------------------|
-| Note On      | Gate on (enables all channels)     |
-| Note Off     | Gate off (forces all outputs to 0) |
+CC 1-7 apply the corresponding parameter (base+1..base+7) to all lights at once.
+
+| MIDI message | Function                                          |
+|--------------|---------------------------------------------------|
+| Note On 1    | Gate on all lights                                |
+| Note Off 1   | Gate off all lights (forces all outputs to 0)     |
+| Note On/Off  | Gate that light (note 11 = pin 3, 21 = pin 4, …)  |
+
+Each light has its own gate with a stride of 10: note 11 controls pin 3, note 21 controls pin 4, note 31 controls pin 6, … note 101 controls pin 23 (note = 1 + 10 × light number). Note 1 gates all lights together.
 
 The output level is interpolated between lower and upper intensity by the waveform. With 50% duty and steepness 64/64 the shape is linear (triangle-like); steepness 127 gives square edges; unequal rise/fall gives saw-like shapes.
 
