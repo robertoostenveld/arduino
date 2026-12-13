@@ -236,17 +236,17 @@ void setup() {
 }
 
 void applyPhaseCoherence() {
-  // Circular mean of the phases of all channels (equal weights), computed from
-  // the original phases before any channel is updated.
-  float sumSin = 0.0f;
-  float sumCos = 0.0f;
+  // Represent every phase as a unit phasor exp(i*phase). The complex sum is a
+  // vector whose angle is the circular mean and whose length indicates how
+  // coherent the phases are.
+  float sumRe = 0.0f;
+  float sumIm = 0.0f;
   for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
     float rad = channels[i].phaseDeg * 0.0174532925f;
-    sumSin += sinf(rad);
-    sumCos += cosf(rad);
+    sumRe += cosf(rad);
+    sumIm += sinf(rad);
   }
-  float meanDeg = atan2f(sumSin, sumCos) * 57.2957795f;
-  if (meanDeg < 0.0f) meanDeg += 360.0f;
+  float meanMag = sqrtf(sumRe * sumRe + sumIm * sumIm);
 
   // Compute every new phase from the original phaseDeg first, so that no
   // channel sees another channel's updated phase.
@@ -256,14 +256,21 @@ void applyPhaseCoherence() {
     float phase = ch.phaseDeg;
     float weight = ch.coherence / 127.0f; // 0 = keep own phase, 1 = fully average
 
-    if (weight > 0.0f) {
-      float delta = meanDeg - phase; // interpolate along the shorter arc
-      while (delta > 180.0f) delta -= 360.0f;
-      while (delta < -180.0f) delta += 360.0f;
+    if (weight > 0.0f && meanMag > 0.0f) {
+      // Blend this channel's unit phasor toward the unit mean phasor. Linear
+      // interpolation of two unit vectors traces the shorter arc between their
+      // angles, so the result is invariant to a rotation of all phases.
+      float rad = phase * 0.0174532925f;
+      float ownRe = cosf(rad);
+      float ownIm = sinf(rad);
+      float meanRe = sumRe / meanMag;
+      float meanIm = sumIm / meanMag;
 
-      phase += weight * delta;
+      float newRe = (1.0f - weight) * ownRe + weight * meanRe;
+      float newIm = (1.0f - weight) * ownIm + weight * meanIm;
+
+      phase = atan2f(newIm, newRe) * 57.2957795f;
       if (phase < 0.0f) phase += 360.0f;
-      if (phase >= 360.0f) phase -= 360.0f;
     }
     newPhaseDeg[i] = phase;
   }
