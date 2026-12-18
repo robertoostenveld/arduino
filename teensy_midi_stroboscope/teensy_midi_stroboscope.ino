@@ -11,8 +11,10 @@
 //   base+8: phase coherence (0-127), 0 = keep own phase, 127 = average of all channels
 // CC bases by pin: 3->10, 4->20, 6->30, 9->40, 10->50, 16->60, 17->70, 20->80, 22->90, 23->100
 
+#define NUM_CHANNELS 2  // number of active channels, 1-10
+static_assert(NUM_CHANNELS >= 1 && NUM_CHANNELS <= 10, "NUM_CHANNELS must be 1-10");
+
 const uint8_t PWM_PINS[] = {3, 4, 6, 9, 10, 16, 17, 20, 22, 23};
-const uint8_t NUM_CHANNELS = sizeof(PWM_PINS) / sizeof(PWM_PINS[0]);
 const uint8_t CC_BASE_OFFSET = 10;  // the first group of MIDI CC numbers goes from 11-16
 const uint8_t CC_STRIDE = 10;       // the second group of MIDI numbers starts 10 higher
 
