@@ -14,24 +14,26 @@
 #define NUM_CHANNELS 2  // number of active channels, 1-10
 static_assert(NUM_CHANNELS >= 1 && NUM_CHANNELS <= 10, "NUM_CHANNELS must be 1-10");
 
-const uint8_t PWM_PINS[] = {3, 4, 6, 9, 10, 16, 17, 20, 22, 23};
+const uint8_t PWM_PINS[] = { 3, 4, 6, 9, 10, 16, 17, 20, 22, 23 };
 const uint8_t CC_BASE_OFFSET = 10;  // the first group of MIDI CC numbers goes from 11-16
 const uint8_t CC_STRIDE = 10;       // the second group of MIDI numbers starts 10 higher
 
-const uint8_t NOTE_ALL    = 1;      // note 1 gates all lights together
-const uint8_t NOTE_BASE   = 11;     // note 11 -> channel 0 (pin 3), 21 -> channel 1, etc.
-const uint8_t NOTE_STRIDE = 10;     // notes are spaced 10 apart
+const uint8_t NOTE_ALL = 1;      // note 1 gates all lights together
+const uint8_t NOTE_BASE = 11;    // note 11 -> channel 0 (pin 3), 21 -> channel 1, etc.
+const uint8_t NOTE_STRIDE = 10;  // notes are spaced 10 apart
 
-const uint8_t PARAM_FREQUENCY   = 1;
+const uint8_t PARAM_FREQUENCY = 1;
 const uint8_t PARAM_PHASEOFFSET = 2;
-const uint8_t PARAM_LOWER       = 3;
-const uint8_t PARAM_UPPER       = 4;
-const uint8_t PARAM_DUTY        = 5;
-const uint8_t PARAM_RISING      = 6;
-const uint8_t PARAM_FALLING     = 7;
-const uint8_t PARAM_COHERENCE   = 8;
+const uint8_t PARAM_LOWER = 3;
+const uint8_t PARAM_UPPER = 4;
+const uint8_t PARAM_DUTY = 5;
+const uint8_t PARAM_RISING = 6;
+const uint8_t PARAM_FALLING = 7;
+const uint8_t PARAM_COHERENCE = 8;
 
-int ledPin = 13; // for feedback to the user
+const uint8_t MAX_MIDI_MESSAGES_PER_LOOP = 32;
+
+int ledPin = 13;  // for feedback to the user
 
 struct Channel {
   uint8_t pin;
@@ -68,9 +70,9 @@ void blinkUpdate() {
 float edgeShape(float x, uint8_t steepness) {
   if (x <= 0.0f) return 0.0f;
   if (x >= 1.0f) return 1.0f;
-  if (steepness >= 127) return 1.0f; // instant edge
+  if (steepness >= 127) return 1.0f;  // instant edge
 
-  float s = steepness / 127.0f; // 0..~1
+  float s = steepness / 127.0f;  // 0..~1
   // s=0 -> soft curve, s~0.5 -> linear (triangle at 50% duty), s->1 -> steep
   float exponent = powf(2.0f, (0.5f - s) * 4.0f);
   return powf(x, exponent);
@@ -82,7 +84,7 @@ float phaseOffsetDegrees(uint8_t value) {
 }
 
 void applyOutput(Channel &ch) {
-  float duty = ch.dutyCycle / 127.0f; // 0..1
+  float duty = ch.dutyCycle / 127.0f;  // 0..1
   float level01;
 
   if (duty <= 0.0f) {
@@ -90,13 +92,13 @@ void applyOutput(Channel &ch) {
   } else if (duty >= 1.0f) {
     level01 = 1.0f;
   } else {
-    float p = ch.outPhaseDeg / 360.0f; // 0..1
+    float p = ch.outPhaseDeg / 360.0f;  // 0..1
     p = fmodf(p, 1.0f);
     if (p < 0.0f) p += 1.0f;
     if (p < duty) {
-      level01 = edgeShape(p / duty, ch.risingEdgeSteepness); // rise during on-phase
+      level01 = edgeShape(p / duty, ch.risingEdgeSteepness);  // rise during on-phase
     } else {
-      level01 = 1.0f - edgeShape((p - duty) / (1.0f - duty), ch.fallingEdgeSteepness); // fall during off-phase
+      level01 = 1.0f - edgeShape((p - duty) / (1.0f - duty), ch.fallingEdgeSteepness);  // fall during off-phase
     }
   }
 
@@ -154,7 +156,6 @@ void handleControlChange(byte channel, byte control, byte value) {
     }
     return;
   }
-
   for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
     int base = CC_BASE_OFFSET + i * CC_STRIDE;
     int param = (int)control - base;
@@ -208,11 +209,11 @@ void setup() {
     ch.lowerIntensity = 0;
     ch.upperIntensity = 255;
     ch.frequency = 64;
-    ch.phaseOffset = 64; // 0 degrees
-    ch.dutyCycle = 64; // ~50%
+    ch.phaseOffset = 64;  // 0 degrees
+    ch.dutyCycle = 64;    // ~50%
     ch.risingEdgeSteepness = 127;
     ch.fallingEdgeSteepness = 127;
-    ch.coherence = 0; // keep own phase
+    ch.coherence = 0;  // keep own phase
     ch.gate = true;
     ch.phaseDeg = 0.0f;
     ch.lastUs = now;
@@ -259,7 +260,7 @@ void applyPhaseCoherence() {
   for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
     Channel &ch = channels[i];
     float phase = ch.phaseDeg;
-    float weight = ch.coherence / 127.0f; // 0 = keep own phase, 1 = fully average
+    float weight = ch.coherence / 127.0f;  // 0 = keep own phase, 1 = fully average
 
     if (weight > 0.0f && meanMag > 0.0f) {
       // Blend this channel's unit phasor toward the unit mean phasor. Linear
@@ -287,7 +288,11 @@ void applyPhaseCoherence() {
 }
 
 void loop() {
-  if (usbMIDI.read()) {
+  bool midiReceived = false;
+  for (uint8_t n = 0; n < MAX_MIDI_MESSAGES_PER_LOOP && usbMIDI.read(); n++) {
+    midiReceived = true;
+  }
+  if (midiReceived) {
     blinkOnce(10);
   }
   blinkUpdate();
@@ -300,7 +305,7 @@ void loop() {
 
     float hz = 0.0f;
     if (ch.frequency > 0) {
-      hz = 0.1f * powf(500.0f, (float)(ch.frequency - 1) / 126.0f); // 1-127 -> ~0.1-50 Hz
+      hz = 0.1f * powf(500.0f, (float)(ch.frequency - 1) / 126.0f);  // 1-127 -> ~0.1-50 Hz
       if (hz < 0.1f) hz = 0.1f;
       if (hz > 50.0f) hz = 50.0f;
     }
