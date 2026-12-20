@@ -104,11 +104,11 @@ MIDI values `1-127` are logarithmically spaced: `hz = 0.1 * 500^((cc-1)/126)` (c
 
 Upon startup, all lights will blink at approximately 1 Hz and at maximum intensity.
 
-Sending MIDI note 2 will set the frequency to zero, reset the phase, and set the intensity to the maximum. This is a good starting point if you want to use MIDI note on and off to create a stroboscopic effect.
+Sending MIDI note 2 will set the frequency to zero, reset the phase, and set the intensity to the maximum. This is a good starting point if you want to use MIDI note 1 on and off to create a stroboscopic effect.
 
 Sending MIDI note 3 will also set the frequency to zero and reset the phase, but sets the intensity to zero. This is a good starting points if you want to use CC to control the light intensity in a continuous fashion.
 
-If you use different frequencies for different lights, the phase of those lights will drift apart and when you make the frequencies the same again, they will remain out of sync. You can use MIDI note 4 to reset the phase back to zero.
+If you use different frequencies for different lights, the phase of those lights will drift apart and when you make the frequencies the same again, they will remain out of sync. You can use MIDI note 4 to reset the phase to zero.
 
 ## Testing
 
@@ -172,7 +172,7 @@ with mido.open_input(INPUT_NAME) as inp, mido.open_output(OUTPUT_NAME) as out:
 
 ## Flashing the firmware
 
-In the Arduino IDE tools menu you have to select the Teensy LC board, and the USB type should be set to MIDI+Serial. Note that with the USB type set to MIDI, I get some unexplained and incorrect behavior.
+In the Arduino IDE tools menu you have to select the Teensy LC board, and the USB type should be set to MIDI+Serial. Note that with the USB type set to MIDI, I get some unexplained behavior.
 
 ## Wiring the hardware
 
