@@ -1,5 +1,13 @@
 #include <math.h>
 
+const uint8_t PWM_PINS[] = { 3, 4, 6, 9, 10, 16, 17, 20, 22, 23 };
+#define NUM_CHANNELS 10  // number of active channels, 1-10
+static_assert(NUM_CHANNELS >= 1 && NUM_CHANNELS <= 10, "NUM_CHANNELS must be 1-10");
+
+const uint8_t MAX_MIDI_MESSAGES_PER_LOOP = 32;
+const uint8_t MIDI_BASE = 10;    // the MIDI note and CC numbers for channel 1 start at 11
+const uint8_t MIDI_STRIDE = 10;  // the MIDI note and CC numbers for each subsequent channel start 10 higher
+
 // Each PWM pin has 8 MIDI CC parameters:
 //   base+1: frequency (0-127), logarithmic 0.1-50 Hz, 0 Hz = frozen phase
 //   base+2: phase offset (0-127), linearly -180 to +180 degrees, 64 ~ 0
@@ -11,265 +19,222 @@
 //   base+8: phase coherence (0-127), 0 = keep own phase, 127 = average of all channels
 // CC bases by pin: 3->10, 4->20, 6->30, 9->40, 10->50, 16->60, 17->70, 20->80, 22->90, 23->100
 
-#define NUM_CHANNELS 2  // number of active channels, 1-10
-static_assert(NUM_CHANNELS >= 1 && NUM_CHANNELS <= 10, "NUM_CHANNELS must be 1-10");
+const uint8_t CONTROL_FREQUENCY = 1;
+const uint8_t CONTROL_PHASEOFFSET = 2;
+const uint8_t CONTROL_LOWER = 3;
+const uint8_t CONTROL_UPPER = 4;
+const uint8_t CONTROL_DUTY = 5;
+const uint8_t CONTROL_RISING = 6;
+const uint8_t CONTROL_FALLING = 7;
+const uint8_t CONTROL_COHERENCE = 8;
 
-const uint8_t PWM_PINS[] = { 3, 4, 6, 9, 10, 16, 17, 20, 22, 23 };
-const uint8_t CC_BASE_OFFSET = 10;  // the first group of MIDI CC numbers goes from 11-16
-const uint8_t CC_STRIDE = 10;       // the second group of MIDI numbers starts 10 higher
+// Each PWM pin has 4 MIDI note parameters:
+//   base+1: set the gate on/off
+//   base+2: initialize, phase in the middle of the duty on
+//   base+3: initialize, phase in the middle of the duty off
+//   base+4: reset the phase
 
-const uint8_t NOTE_ALL = 1;      // note 1 gates all lights together
-const uint8_t NOTE_BASE = 11;    // note 11 -> channel 0 (pin 3), 21 -> channel 1, etc.
-const uint8_t NOTE_STRIDE = 10;  // notes are spaced 10 apart
+const uint8_t NOTE_STARTUP = 0;      // only used for initialization at startup
+const uint8_t NOTE_GATE = 1;         // gate on/off
+const uint8_t NOTE_CHANNEL_ON = 2;   // channel on
+const uint8_t NOTE_CHANNEL_OFF = 3;  // channel off
+const uint8_t NOTE_PHASE_RESET = 4;  // reset phase
 
-const uint8_t PARAM_FREQUENCY = 1;
-const uint8_t PARAM_PHASEOFFSET = 2;
-const uint8_t PARAM_LOWER = 3;
-const uint8_t PARAM_UPPER = 4;
-const uint8_t PARAM_DUTY = 5;
-const uint8_t PARAM_RISING = 6;
-const uint8_t PARAM_FALLING = 7;
-const uint8_t PARAM_COHERENCE = 8;
-
-const uint8_t MAX_MIDI_MESSAGES_PER_LOOP = 32;
-
-int ledPin = 13;  // for feedback to the user
+static unsigned int ledPin = 13;  // for feedback to the user
+static unsigned long blinkUntil = 0;
 
 struct Channel {
-  float frequencyHz;
-  float phaseOffsetDeg;
+  uint8_t pin;
+  uint8_t frequency;
+  uint8_t phaseOffset;
   uint8_t lowerIntensity;
   uint8_t upperIntensity;
-  float duty;
-  float risingExponent;
-  float fallingExponent;
-  float coherenceWeight;
-  uint8_t pin;
+  uint8_t dutyCycle;
+  uint8_t risingEdgeSteepness;
+  uint8_t fallingEdgeSteepness;
+  uint8_t coherence;
   bool gate;
   float phaseDeg;
-  float outPhaseDeg;
-  int lastPwm;
   unsigned long lastUs;
 };
 
 Channel channels[NUM_CHANNELS];
 
-static unsigned long blinkUntil = 0;
-static bool coherenceActive = false;
+void applyControl(Channel &ch, int param, byte value);
+void applyNoteOn(Channel &ch, int param, byte velocity);
+void applyNoteOff(Channel &ch, int param, byte velocity);
 
-void updateCoherenceActive() {
-  coherenceActive = false;
-  for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
-    if (channels[i].coherenceWeight > 0.0f) {
-      coherenceActive = true;
-      return;
+void handleControlChange(byte midichannel, byte control, byte value) {
+  // CC 1-8 apply to all channels
+  if (control >= 1 && control <= 8) {
+    for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
+      applyControl(channels[i], control, value);
     }
+    return;
+  }
+
+  // Higher CCs apply to a specific channel
+  for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
+    int param = (int)control - MIDI_BASE - i * MIDI_STRIDE;
+    if (param < 1 || param > 8) continue;
+    applyControl(channels[i], param, value);
+    return;
   }
 }
 
-void blinkOnce(long duration) {
-  digitalWrite(ledPin, HIGH);
-  blinkUntil = micros() + (unsigned long)duration * 1000;  // stay on for duration (ms -> us)
+void applyControl(Channel &ch, int param, byte value) {
+  switch (param) {
+    case CONTROL_FREQUENCY:
+      ch.frequency = value;
+      break;
+    case CONTROL_PHASEOFFSET:
+      ch.phaseOffset = value;
+      break;
+    case CONTROL_LOWER:
+      ch.lowerIntensity = value;
+      break;
+    case CONTROL_UPPER:
+      ch.upperIntensity = value;
+      break;
+    case CONTROL_DUTY:
+      ch.dutyCycle = value;
+      break;
+    case CONTROL_RISING:
+      ch.risingEdgeSteepness = value;
+      break;
+    case CONTROL_FALLING:
+      ch.fallingEdgeSteepness = value;
+      break;
+    case CONTROL_COHERENCE:
+      ch.coherence = value;
+      break;
+  }
 }
 
-void blinkUpdate() {
-  if (blinkUntil != 0 && (long)(micros() - blinkUntil) >= 0) {
-    digitalWrite(ledPin, LOW);
-    blinkUntil = 0;
+void handleNoteOn(byte midichannel, byte note, byte velocity) {
+  // Note 1-4 apply to all channels
+  if (note >= 1 && note <= 4) {
+    for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
+      applyNoteOn(channels[i], note, velocity);
+    }
+    return;
+  }
+
+  // Higher notes apply to a specific channel
+  for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
+    int param = (int)note - MIDI_BASE - i * MIDI_STRIDE;
+    if (param < 1 || param > 4) continue;
+    applyNoteOn(channels[i], param, velocity);
+    return;
+  }
+}
+
+void applyNoteOn(Channel &ch, int param, byte velocity) {
+  switch (param) {
+    case NOTE_STARTUP:
+      ch.gate = true;
+      ch.frequency = 48;              // approximately 1 Hz
+      ch.phaseOffset = 64;            // 0 -> ~-180°, 64 -> 0°, 127 -> ~+180°
+      ch.lowerIntensity = 0;          // zero intensity
+      ch.upperIntensity = 127;        // full intensity
+      ch.dutyCycle = 64;              // ~50%
+      ch.risingEdgeSteepness = 127;   // maximum steepness
+      ch.fallingEdgeSteepness = 127;  // maximum steepness
+      ch.coherence = 0;               // keep own phase
+      ch.phaseDeg = 0.0f;             // degrees
+      break;
+    case NOTE_GATE:
+      ch.gate = true;
+      break;
+    case NOTE_CHANNEL_ON:
+      ch.gate = true;
+      ch.frequency = 0;               // constantly on or off
+      ch.phaseOffset = 64;            // 0 -> ~-180°, 64 -> 0°, 127 -> ~+180°
+      ch.lowerIntensity = 0;
+      ch.upperIntensity = 127;
+      ch.dutyCycle = 64;              // ~50%
+      ch.risingEdgeSteepness = 127;   // maximum steepness
+      ch.fallingEdgeSteepness = 127;  // maximum steepness
+      ch.coherence = 0;               // keep own phase
+      ch.phaseDeg = 90.0f;            // degrees, in the middle of the ON part of the duty cycle
+      break;
+    case NOTE_CHANNEL_OFF:
+      ch.gate = true;
+      ch.frequency = 0;               // constantly on or off
+      ch.phaseOffset = 64;            // 0 -> ~-180°, 64 -> 0°, 127 -> ~+180°
+      ch.lowerIntensity = 0;
+      ch.upperIntensity = 0;
+      ch.dutyCycle = 64;              // ~50%
+      ch.risingEdgeSteepness = 127;   // maximum steepness
+      ch.fallingEdgeSteepness = 127;  // maximum steepness
+      ch.coherence = 0;               // keep own phase
+      ch.phaseDeg = 90.0f;            // degrees, in the middle of the ON part of the duty cycle
+      break;
+    case NOTE_PHASE_RESET:
+      ch.gate = true;
+      ch.phaseDeg = 0.0f;             // degrees
+      ch.phaseOffset = 64;            // 0 -> ~-180°, 64 -> 0°, 127 -> ~+180°
+      break;
+  }
+}
+
+void handleNoteOff(byte midichannel, byte note, byte velocity) {
+  // Note 1-4 apply to all channels
+  if (note >= 1 && note <= 4) {
+    for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
+      applyNoteOff(channels[i], note, velocity);
+    }
+    return;
+  }
+
+  // Higher notes apply to a specific channel
+  for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
+    int param = (int)note - MIDI_BASE - i * MIDI_STRIDE;
+    if (param < 1 || param > 4) continue;
+    applyNoteOff(channels[i], param, velocity);
+    return;
+  }
+}
+
+void applyNoteOff(Channel &ch, int param, byte velocity) {
+  switch (param) {
+    case NOTE_GATE:
+      ch.gate = false;
+      break;
   }
 }
 
 float frequencyHz(uint8_t value) {
   if (value == 0) return 0.0f;
-  float hz = 0.1f * powf(500.0f, (float)(value - 1) / 126.0f);
+  float hz = 0.1f * powf(500.0f, (float)(value - 1) / 126.0f);  // 1-127 -> ~0.1-50 Hz
   if (hz < 0.1f) hz = 0.1f;
   if (hz > 50.0f) hz = 50.0f;
   return hz;
 }
 
-float phaseOffsetDeg(uint8_t value) {
-  // linear mapping: 0 -> -180 deg, 127 -> +180 deg (64 ~ 0 deg)
-  return -180.0f + ((float)value / 127.0f) * 360.0f;
-}
-
-float edgeExponent(uint8_t steepness) {
-  if (steepness >= 127) return 0.0f;
-  float s = steepness / 127.0f;
-  return powf(2.0f, (0.5f - s) * 4.0f);
-}
-
-float edgeShape(float x, float exponent) {
-  if (x <= 0.0f) return 0.0f;
-  if (x >= 1.0f || exponent <= 0.0f) return 1.0f;
-  return powf(x, exponent);
-}
-
-void applyOutput(Channel &ch) {
-  float level01;
-
-  if (ch.duty <= 0.0f) {
-    level01 = 0.0f;
-  } else if (ch.duty >= 1.0f) {
-    level01 = 1.0f;
-  } else {
-    float p = ch.outPhaseDeg / 360.0f;  // 0..1
-    if (p < ch.duty) {
-      level01 = edgeShape(p / ch.duty, ch.risingExponent);  // rise during on-phase
-    } else {
-      level01 = 1.0f - edgeShape((p - ch.duty) / (1.0f - ch.duty), ch.fallingExponent);  // fall during off-phase
-    }
-  }
-
-  float out = ch.lowerIntensity + (ch.upperIntensity - ch.lowerIntensity) * level01;
-  if (out < 0.0f) out = 0.0f;
-  if (out > 255.0f) out = 255.0f;
-  int pwm = ch.gate ? (int)(out + 0.5f) : 0;
-  if (pwm != ch.lastPwm) {
-    analogWrite(ch.pin, pwm);
-    ch.lastPwm = pwm;
-  }
-}
-
-// Add the phase offset to the (coherence-updated) oscillator phase and render.
-// The offset is applied here, after phaseDeg has been advanced and coherence blended,
-// so it never feeds back into the oscillator or the coherence average.
-void refreshOutput(Channel &ch) {
-  ch.outPhaseDeg = ch.phaseDeg + ch.phaseOffsetDeg;
-  if (ch.outPhaseDeg >= 360.0f) ch.outPhaseDeg -= 360.0f;
-  if (ch.outPhaseDeg < 0.0f) ch.outPhaseDeg += 360.0f;
-  applyOutput(ch);
-}
-
-void setParameter(Channel &ch, int param, byte value) {
-  switch (param) {
-    case PARAM_FREQUENCY:
-      ch.frequencyHz = frequencyHz(value);
-      break;
-    case PARAM_PHASEOFFSET:
-      ch.phaseOffsetDeg = phaseOffsetDeg(value);
-      break;
-    case PARAM_LOWER:
-      ch.lowerIntensity = map(value, 0, 127, 0, 255);
-      break;
-    case PARAM_UPPER:
-      ch.upperIntensity = map(value, 0, 127, 0, 255);
-      break;
-    case PARAM_DUTY:
-      ch.duty = value / 127.0f;
-      break;
-    case PARAM_RISING:
-      ch.risingExponent = edgeExponent(value);
-      break;
-    case PARAM_FALLING:
-      ch.fallingExponent = edgeExponent(value);
-      break;
-    case PARAM_COHERENCE:
-      ch.coherenceWeight = value / 127.0f;
-      updateCoherenceActive();
-      break;
-  }
-}
-
-void handleControlChange(byte channel, byte control, byte value) {
-  // CC 1-8 apply the corresponding parameter to all lights
-  if (control >= 1 && control <= 8) {
-    for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
-      setParameter(channels[i], control, value);
-    }
-    return;
-  }
-  for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
-    int base = CC_BASE_OFFSET + i * CC_STRIDE;
-    int param = (int)control - base;
-    if (param < 1 || param > 8) continue;
-
-    setParameter(channels[i], param, value);
-    return;
-  }
-}
-
-void handleNoteOn(byte channel, byte note, byte velocity) {
-  if (note == NOTE_ALL) {
-    for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
-      channels[i].gate = true;
-    }
-    return;
-  }
-  int n = (int)note - NOTE_BASE;
-  if (n < 0 || n % NOTE_STRIDE != 0) return;
-  int i = n / NOTE_STRIDE;
-  if (i >= NUM_CHANNELS) return;
-  channels[i].gate = true;
-}
-
-void handleNoteOff(byte channel, byte note, byte velocity) {
-  if (note == NOTE_ALL) {
-    for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
-      channels[i].gate = false;
-    }
-    return;
-  }
-  int n = (int)note - NOTE_BASE;
-  if (n < 0 || n % NOTE_STRIDE != 0) return;
-  int i = n / NOTE_STRIDE;
-  if (i >= NUM_CHANNELS) return;
-  channels[i].gate = false;
-}
-
-void setup() {
-  pinMode(ledPin, OUTPUT);
-
+void updatePhase() {
+  // Increment the phase of each channel with the elapsed time, times the frequency.
   unsigned long now = micros();
   for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
     Channel &ch = channels[i];
-    ch.pin = PWM_PINS[i];
-    setParameter(ch, PARAM_LOWER, 0);
-    setParameter(ch, PARAM_UPPER, 127);
-    setParameter(ch, PARAM_FREQUENCY, 64);
-    setParameter(ch, PARAM_PHASEOFFSET, 64);
-    setParameter(ch, PARAM_DUTY, 64);
-    setParameter(ch, PARAM_RISING, 127);
-    setParameter(ch, PARAM_FALLING, 127);
-    setParameter(ch, PARAM_COHERENCE, 0);
-    ch.gate = true;
-    ch.phaseDeg = 0.0f;
-    ch.lastPwm = -1;
+
+    float hz = frequencyHz(ch.frequency);
+    unsigned long dtUs = now - ch.lastUs;
+    ch.phaseDeg += hz * 360.0f * ((float)dtUs / 1000000.0f);
     ch.lastUs = now;
-
-    pinMode(ch.pin, OUTPUT);
-    analogWriteFrequency(ch.pin, 46875);
-  }
-  updateCoherenceActive();
-  analogWriteResolution(8);
-
-  usbMIDI.setHandleNoteOff(handleNoteOff);
-  usbMIDI.setHandleNoteOn(handleNoteOn);
-  usbMIDI.setHandleControlChange(handleControlChange);
-
-  for (int i = 0; i < 10; i++) {  // blink at 10 Hz for 1 second
-    digitalWrite(ledPin, HIGH);
-    delay(50);
-    digitalWrite(ledPin, LOW);
-    delay(50);
-  }
-
-  now = micros();
-  for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
-    channels[i].lastUs = now;
-    refreshOutput(channels[i]);
+    if (ch.phaseDeg >= 360.0f) ch.phaseDeg = fmodf(ch.phaseDeg, 360.0f);
   }
 }
 
 void applyPhaseCoherence() {
-  if (!coherenceActive) return;
-
   // Represent every phase as a unit phasor exp(i*phase). The complex sum is a
   // vector whose angle is the circular mean and whose length indicates how
   // coherent the phases are.
   float sumRe = 0.0f;
   float sumIm = 0.0f;
   for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
-    float rad = channels[i].phaseDeg * 0.0174532925f;
+    Channel &ch = channels[i];
+    float rad = ch.phaseDeg * 0.0174532925f;
     sumRe += cosf(rad);
     sumIm += sinf(rad);
   }
@@ -281,7 +246,7 @@ void applyPhaseCoherence() {
   for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
     Channel &ch = channels[i];
     float phase = ch.phaseDeg;
-    float weight = ch.coherenceWeight;
+    float weight = ch.coherence / 127.0f;  // 0 = keep own phase, 1 = fully average
 
     if (weight > 0.0f && meanMag > 0.0f) {
       // Blend this channel's unit phasor toward the unit mean phasor. Linear
@@ -308,7 +273,94 @@ void applyPhaseCoherence() {
   }
 }
 
+float edgeShape(float x, uint8_t steepness) {
+  // Compute the shape of the rising and falling edge.
+  if (x <= 0.0f) return 0.0f;
+  if (x >= 1.0f) return 1.0f;
+  if (steepness >= 127) return 1.0f;  // instant edge
+
+  float s = steepness / 127.0f;  // 0..~1
+  // s=0 -> soft curve, s~0.5 -> linear (triangle at 50% duty), s->1 -> steep
+  float exponent = powf(2.0f, (0.5f - s) * 4.0f);
+  return powf(x, exponent);
+}
+
+void applyOutput() {
+  // Compute the analog output value for each channel from its phase and write
+  // it to the corresponding pin. The phase offset is applied only for rendering
+  // so it never feeds back into the oscillator or the coherence average.
+  for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
+    Channel &ch = channels[i];
+    float duty = ch.dutyCycle / 127.0f;  // 0..1
+    float level01;
+
+    if (duty <= 0.0f) {
+      level01 = 0.0f;
+    } else if (duty >= 1.0f) {
+      level01 = 1.0f;
+    } else {
+      // Apply the phase offset and compute the output level between 0 and 1.
+      // 0 -> ~-180°, 64 -> 0°, 127 -> ~+180°
+      float offsetDeg = ((float)ch.phaseOffset - 64.0f) / 127.0f * 360.0f;
+      float p = (ch.phaseDeg + offsetDeg) / 360.0f;  // 0..1
+      p = fmodf(p, 1.0f);
+      if (p < 0.0f) p += 1.0f;
+      if (p < duty) {
+        level01 = edgeShape(p / duty, ch.risingEdgeSteepness);  // rise during on-phase
+      } else {
+        level01 = 1.0f - edgeShape((p - duty) / (1.0f - duty), ch.fallingEdgeSteepness);  // fall during off-phase
+      }
+    }
+
+    // Map the MIDI intensity values to 0-255 and use them as the output range.
+    float lower = map(ch.lowerIntensity, 0, 127, 0, 255);
+    float upper = map(ch.upperIntensity, 0, 127, 0, 255);
+    float out = lower + (upper - lower) * level01;
+    if (out < 0.0f) out = 0.0f;
+    if (out > 255.0f) out = 255.0f;
+    analogWrite(ch.pin, ch.gate ? (int)(out + 0.5f) : 0);
+  }
+}
+
+void blinkOnce(long duration) {
+  digitalWrite(ledPin, HIGH);
+  blinkUntil = micros() + (unsigned long)duration * 1000;  // stay on for duration (ms -> us)
+}
+
+void blinkUpdate() {
+  if (blinkUntil != 0 && (long)(micros() - blinkUntil) >= 0) {
+    digitalWrite(ledPin, LOW);
+    blinkUntil = 0;
+  }
+}
+
+void setup() {
+  pinMode(ledPin, OUTPUT);
+  for (int i = 0; i < 10; i++) {  // blink at 10 Hz for 1 second
+    digitalWrite(ledPin, HIGH);
+    delay(50);
+    digitalWrite(ledPin, LOW);
+    delay(50);
+  }
+
+  unsigned long now = micros();
+  for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
+    pinMode(PWM_PINS[i], OUTPUT);
+    analogWriteFrequency(PWM_PINS[i], 46875);
+    Channel &ch = channels[i];
+    ch.pin = PWM_PINS[i];
+    ch.lastUs = now;
+    applyNoteOn(ch, NOTE_STARTUP, 0);
+  }
+  analogWriteResolution(8);
+
+  usbMIDI.setHandleNoteOff(handleNoteOff);
+  usbMIDI.setHandleNoteOn(handleNoteOn);
+  usbMIDI.setHandleControlChange(handleControlChange);
+}
+
 void loop() {
+  // Blink shortly whenever a MIDI message is received.
   bool midiReceived = false;
   for (uint8_t n = 0; n < MAX_MIDI_MESSAGES_PER_LOOP && usbMIDI.read(); n++) {
     midiReceived = true;
@@ -318,19 +370,8 @@ void loop() {
   }
   blinkUpdate();
 
-  unsigned long now = micros();
-  for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
-    Channel &ch = channels[i];
-    unsigned long dtUs = now - ch.lastUs;
-    ch.lastUs = now;
-
-    ch.phaseDeg += ch.frequencyHz * 360.0f * ((float)dtUs / 1000000.0f);
-    while (ch.phaseDeg >= 360.0f) ch.phaseDeg -= 360.0f;
-  }
-
+  // Update the phase for each channel and set the output to the corresponding value.
+  updatePhase();
   applyPhaseCoherence();
-
-  for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
-    refreshOutput(channels[i]);
-  }
+  applyOutput();
 }
