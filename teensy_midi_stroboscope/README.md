@@ -46,7 +46,7 @@ With 50% duty and steepness 64/64 the shape is linear (triangle-like); steepness
 
 The phase coherence parameter blends each light's phase toward the circular mean of all lights' phases: `phase = (1 - weight) * ownPhase + weight * meanPhase`, where `weight = coherence / 127`. At 0 the phase is left unchanged; at 127 it equals the average of all lights.
 
-The output level is interpolated between the lower and upper intensity.
+The output level is interpolated between the lower and upper intensity. Their MIDI values are mapped to PWM with `pwm = 255 * (value / 127)^1.8`; this logarithmic curve compensates for the approximately power-law perception of brightness, so equal steps in MIDI value produce approximately equal steps in perceived brightness.
 
 ### MIDI note mapping
 

@@ -285,6 +285,14 @@ float edgeShape(float x, uint8_t steepness) {
   return powf(x, exponent);
 }
 
+float intensityPwm(uint8_t value) {
+  if (value == 0) return 0.0f;
+
+  float intensityGamma = 1.8f;
+  float minOutput = 3.0f;
+  return minOutput + (255.0f - minOutput) * powf((float)value / 127.0f, intensityGamma);
+}
+
 void applyOutput() {
   // Compute the analog output value for each channel from its phase and write
   // it to the corresponding pin. The phase offset is applied only for rendering
@@ -312,9 +320,9 @@ void applyOutput() {
       }
     }
 
-    // Map the MIDI intensity values to 0-255 and use them as the output range.
-    float lower = map(ch.lowerIntensity, 0, 127, 0, 255);
-    float upper = map(ch.upperIntensity, 0, 127, 0, 255);
+    // Map the MIDI intensity values logarithmically to 0-255 for the output range.
+    float lower = intensityPwm(ch.lowerIntensity);
+    float upper = intensityPwm(ch.upperIntensity);
     float out = lower + (upper - lower) * level01;
     if (out < 0.0f) out = 0.0f;
     if (out > 255.0f) out = 255.0f;
