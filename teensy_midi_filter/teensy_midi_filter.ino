@@ -96,7 +96,7 @@ const int velocity = 127;
 
 void setup() {
   
-  Serial.print("\n[teensy_midifilter / ");
+  Serial.print("\n[teensy_midi_filter / ");
   Serial.print(__DATE__);
   Serial.print(" / ");
   Serial.print(__TIME__);
