@@ -1,3 +1,3 @@
 # Arduino with AM2301 temperature and humidity sensor
 
-See http://robertoostenveld.nl/arduino-am2301/ for details.
+See https://robertoostenveld.nl/arduino-am2301/ for details.

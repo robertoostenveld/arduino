@@ -1,3 +1,3 @@
 # Arduino with DS18B20 temperature sensor
 
-See http://robertoostenveld.nl/arduino-ds18b20/ for details.
+See https://robertoostenveld.nl/arduino-ds18b20/ for details.

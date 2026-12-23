@@ -1,3 +1,3 @@
 # Arduino with LM35 temperature sensor
 
-See http://robertoostenveld.nl/arduino-lm35/ for details.
+See https://robertoostenveld.nl/arduino-lm35/ for details.
