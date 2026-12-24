@@ -24,6 +24,7 @@ UNIT_8ENCODER encoder8;
 bool sw;
 int32_t value[8];
 bool button[8];
+bool lastbutton[8];
 
 void updateSwitch(bool sw) {
   uint32_t rgb = 0x0000FF00 * sw;  // green or black
@@ -36,12 +37,16 @@ void updateValue(bool sw, uint8_t knob, int32_t value, bool button) {
   encoder8.setLEDColor(knob, rgb);
 
   // the switch allows selecting MIDI channel 1 or 2
-  if (sw == 0) {
-    MIDIAddress controller = { knob, Channel_1 };
-    midi.sendControlChange(controller, value);
-  } else {
-    MIDIAddress controller = { knob, Channel_2 };
-    midi.sendControlChange(controller, value);
+  MIDIAddress controller = { knob, sw ? Channel_2 : Channel_1 };
+  midi.sendControlChange(controller, value);
+
+  if (button != lastbutton[knob]) {
+    lastbutton[knob] = button;
+    if (button) {
+      midi.sendNoteOn(controller, 127);
+    } else {
+      midi.sendNoteOff(controller, 0);
+    }
   }
 
   Serial.print(sw);
@@ -75,6 +80,7 @@ void setup() {
   for (uint8_t knob = 0; knob < 8; knob++) {
     value[knob] = 0;
     button[knob] = false;
+    lastbutton[knob] = false;
     encoder8.setEncoderValue(knob, value[knob]);
     updateValue(sw, knob, value[knob], button[knob]);
   }
