@@ -34,13 +34,8 @@ void updateValue(bool sw, uint8_t knob, uint8_t value) {
   angle8.setLEDColor(knob, rgb, 64);
 
   // the switch allows selecting MIDI channel 1 or 2
-  if (sw == 0) {
-    MIDIAddress controller = { knob, Channel_1 };
-    midi.sendControlChange(controller, value);
-  } else {
-    MIDIAddress controller = { knob, Channel_2 };
-    midi.sendControlChange(controller, value);
-  }
+  MIDIAddress controller = { knob, sw ? Channel_2 : Channel_1  };
+  midi.sendControlChange(controller, value);
 
   Serial.print(sw);
   Serial.print(" ");
