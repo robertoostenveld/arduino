@@ -29,7 +29,7 @@ void ledGreenSlow();
 void ledGreenMedium();
 void ledGreenFast();
 void ledBlueSlow();
-void ledBleMedium();
+void ledBlueMedium();
 void ledBlueFast();
 void ledYellowSlow();
 void ledYellowMedium();

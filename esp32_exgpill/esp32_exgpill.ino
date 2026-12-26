@@ -18,11 +18,11 @@
 #include "webinterface.h"
 
 #ifndef ARDUINOJSON_VERSION
-#error ArduinoJson version 5 not found, please include ArduinoJson.h in your .ino file
+#error ArduinoJson version 7 not found, please include ArduinoJson.h in your .ino file
 #endif
 
-#if ARDUINOJSON_VERSION_MAJOR != 5
-#error ArduinoJson version 5 is required
+#if ARDUINOJSON_VERSION_MAJOR != 7
+#error ArduinoJson version 7 is required
 #endif
 
 WebServer server(80);
@@ -145,15 +145,14 @@ void setup() {
   server.on("/json", HTTP_POST, handleJSON);
 
   server.on("/json", HTTP_GET, [] {
-    StaticJsonBuffer<200> jsonBuffer;
-    JsonObject& root = jsonBuffer.createObject();
+    JsonDocument root;
     root["address"] = config.address;
     root["port"]    = config.port;
     root["total"]   = total;
     root["version"] = version;
     root["uptime"]  = long(millis() / 1000);
     String content;
-    root.printTo(content);
+    serializeJson(root, content);
     server.send(200, "application/json", content);
   });
 
