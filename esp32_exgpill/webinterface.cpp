@@ -54,18 +54,21 @@ bool loadConfig() {
   std::unique_ptr<char[]> buf(new char[size]);
   configFile.readBytes(buf.get(), size);
 
-  StaticJsonBuffer<200> jsonBuffer;
-  JsonObject& root = jsonBuffer.parseObject(buf.get());
+  JsonDocument root;
+  DeserializationError error = deserializeJson(root, buf.get());
 
-  if (!root.success()) {
-    Serial.println("Failed to parse config file");
+  if (error) {
+    Serial.print("Failed to parse config file: ");
+    Serial.println(error.c_str());
     return false;
   }
 
-  if (root.containsKey("address"))
-    strncpy(config.address, root["address"], 32);
-  if (root.containsKey("port"))
-    config.port = root["port"];
+  if (root["address"].is<const char*>()) {
+    strncpy(config.address, root["address"].as<const char*>(), sizeof(config.address) - 1);
+    config.address[sizeof(config.address) - 1] = '\0';
+  }
+  if (root["port"].is<int>())
+    config.port = root["port"].as<int>();
 
   printConfig();
   return true;
@@ -74,8 +77,7 @@ bool loadConfig() {
 bool saveConfig() {
   Serial.println("saveConfig");
   printConfig();
-  StaticJsonBuffer<200> jsonBuffer;
-  JsonObject& root = jsonBuffer.createObject();
+  JsonDocument root;
   root["address"] = config.address;
   root["port"] = config.port;
 
@@ -85,7 +87,7 @@ bool saveConfig() {
     return false;
   }
   else {
-    root.printTo(configFile);
+    serializeJson(root, configFile);
     return true;
   }
 }
@@ -193,16 +195,18 @@ void handleJSON() {
   else if (server.hasArg("plain")) {
     // parse the body as JSON object
     String body = server.arg("plain");
-    StaticJsonBuffer<200> jsonBuffer;
-    JsonObject& root = jsonBuffer.parseObject(body);
-    if (!root.success()) {
+    JsonDocument root;
+    DeserializationError error = deserializeJson(root, body);
+    if (error) {
       handleStaticFile("/reload_failure.html");
       return;
     }
-    if (root.containsKey("address"))
-      strncpy(config.address, root["address"], 32);
-    if (root.containsKey("port"))
-      config.port = root["port"];
+    if (root["address"].is<const char*>()) {
+      strncpy(config.address, root["address"].as<const char*>(), sizeof(config.address) - 1);
+      config.address[sizeof(config.address) - 1] = '\0';
+    }
+    if (root["port"].is<int>())
+      config.port = root["port"].as<int>();
     handleStaticFile("/reload_success.html");
   }
   else {

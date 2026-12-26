@@ -195,8 +195,7 @@ void setup() {
   server.on("/json", HTTP_GET, [] {
     Serial.println("HTTP_GET /json");
     tic_web = millis();
-    StaticJsonBuffer<300> jsonBuffer;
-    JsonObject& root = jsonBuffer.createObject();
+    JsonDocument root;
     N_CONFIG_TO_JSON(universe, "universe");
     N_CONFIG_TO_JSON(offset, "offset");
     N_CONFIG_TO_JSON(pixels, "pixels");
@@ -213,7 +212,7 @@ void setup() {
     root["packets"] = packetCounter;
     root["fps"]     = fps;
     String str;
-    root.printTo(str);
+    serializeJson(root, str);
     server.setContentLength(str.length());
     server.send(200, "application/json", str);
   });

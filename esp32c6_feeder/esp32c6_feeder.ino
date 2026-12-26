@@ -128,8 +128,15 @@ void setup() {
     String payload = http_client.getString();
     Serial.println(payload);
 
-    StaticJsonDocument<256> doc;
-    deserializeJson(doc, payload);
+    JsonDocument doc;
+    DeserializationError error = deserializeJson(doc, payload);
+    if (error) {
+      Serial.print("deserializeJson() failed: ");
+      Serial.println(error.c_str());
+      http_client.end();
+      deepsleep();
+      return;
+    }
 
     // these default to 0 when they are not present in the JSON document
     interval = doc["interval"].as<int>();

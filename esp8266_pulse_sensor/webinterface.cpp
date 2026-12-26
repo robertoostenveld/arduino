@@ -55,11 +55,12 @@ bool loadConfig() {
   configFile.readBytes(buf.get(), size);
   configFile.close();
 
-  StaticJsonBuffer<300> jsonBuffer;
-  JsonObject& root = jsonBuffer.parseObject(buf.get());
+  JsonDocument root;
+  DeserializationError error = deserializeJson(root, buf.get());
 
-  if (!root.success()) {
-    Serial.println("Failed to parse config file");
+  if (error) {
+    Serial.print("Failed to parse config file: ");
+    Serial.println(error.c_str());
     return false;
   }
 
@@ -72,8 +73,7 @@ bool loadConfig() {
 bool saveConfig() {
   Serial.println("saveConfig");
   
-  StaticJsonBuffer<300> jsonBuffer;
-  JsonObject& root = jsonBuffer.createObject();
+  JsonDocument root;
 
   S_CONFIG_TO_JSON(address, "address");
   N_CONFIG_TO_JSON(port, "port");
@@ -85,7 +85,7 @@ bool saveConfig() {
   }
   else {
     Serial.println("Writing to config file");
-    root.printTo(configFile);
+    serializeJson(root, configFile);
     configFile.close();
     return true;
   }
@@ -223,9 +223,10 @@ void handleJSON() {
   }
   else if (server.hasArg("plain")) {
     // parse the body as JSON object
-    StaticJsonBuffer<300> jsonBuffer;
-    JsonObject& root = jsonBuffer.parseObject(server.arg("plain"));
-    if (!root.success()) {
+    String body = server.arg("plain");
+    JsonDocument root;
+    DeserializationError error = deserializeJson(root, body);
+    if (error) {
       handleStaticFile("/reload_failure.html");
       return;
     }

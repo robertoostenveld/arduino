@@ -9,11 +9,11 @@
 #include <FS.h>
 
 #ifndef ARDUINOJSON_VERSION
-#error ArduinoJson version 5 not found, please include ArduinoJson.h in your .ino file
+#error ArduinoJson version 7 not found, please include ArduinoJson.h in your .ino file
 #endif
 
-#if ARDUINOJSON_VERSION_MAJOR != 5
-#error ArduinoJson version 5 is required
+#if ARDUINOJSON_VERSION_MAJOR != 7
+#error ArduinoJson version 7 is required
 #endif
 
 ESP8266WebServer server(80);
@@ -58,20 +58,21 @@ bool loadConfig() {
   std::unique_ptr<char[]> buf(new char[size]);
   configFile.readBytes(buf.get(), size);
 
-  StaticJsonBuffer<200> jsonBuffer;
-  JsonObject& root = jsonBuffer.parseObject(buf.get());
+  JsonDocument root;
+  DeserializationError error = deserializeJson(root, buf.get());
 
-  if (!root.success()) {
-    Serial.println("Failed to parse config file");
+  if (error) {
+    Serial.print("Failed to parse config file: ");
+    Serial.println(error.c_str());
     return false;
   }
 
-  if (root.containsKey("var1"))
-    var1 = root["var1"];
-  if (root.containsKey("var2"))
-    var2 = root["var2"];
-  if (root.containsKey("var3"))
-    var3 = root["var3"];
+  if (root["var1"].is<int>())
+    var1 = root["var1"].as<int>();
+  if (root["var2"].is<int>())
+    var2 = root["var2"].as<int>();
+  if (root["var3"].is<int>())
+    var3 = root["var3"].as<int>();
 
   printConfig();
   return true;
@@ -80,8 +81,7 @@ bool loadConfig() {
 bool saveConfig() {
   Serial.println("saveConfig");
   printConfig();
-  StaticJsonBuffer<200> jsonBuffer;
-  JsonObject& root = jsonBuffer.createObject();
+  JsonDocument root;
   root["var1"] = var1;
   root["var2"] = var2;
   root["var3"] = var3;
@@ -92,7 +92,7 @@ bool saveConfig() {
     return false;
   }
   else {
-    root.printTo(configFile);
+    serializeJson(root, configFile);
     return true;
   }
 }
@@ -253,18 +253,18 @@ void handleJSON() {
   else if (server.hasArg("plain")) {
     // parse the body as JSON object
     String body = server.arg("plain");
-    StaticJsonBuffer<200> jsonBuffer;
-    JsonObject& root = jsonBuffer.parseObject(body);
-    if (!root.success()) {
+    JsonDocument root;
+    DeserializationError error = deserializeJson(root, body);
+    if (error) {
       handleStaticFile("/reload_failure.html");
       return;
     }
-    if (root.containsKey("var1"))
-      var1 = root["var1"];
-    if (root.containsKey("var2"))
-      var2 = root["var2"];
-    if (root.containsKey("var3"))
-      var3 = root["var3"];
+    if (root["var1"].is<int>())
+      var1 = root["var1"].as<int>();
+    if (root["var2"].is<int>())
+      var2 = root["var2"].as<int>();
+    if (root["var3"].is<int>())
+      var3 = root["var3"].as<int>();
     handleStaticFile("/reload_success.html");
   }
   else {
@@ -327,15 +327,14 @@ void setup() {
   server.on("/json", HTTP_POST, handleJSON);
 
   server.on("/json", HTTP_GET, [] {
-    StaticJsonBuffer<200> jsonBuffer;
-    JsonObject& root = jsonBuffer.createObject();
+    JsonDocument root;
     root["var1"]    = var1;
     root["var2"]    = var2;
     root["var3"]    = var3;
     root["version"] = version;
     root["uptime"]  = long(millis() / 1000);
     String content;
-    root.printTo(content);
+    serializeJson(root, content);
     server.send(200, "application/json", content);
   });
 

@@ -61,13 +61,15 @@ bool loadConfig() {
   configFile.readBytes(buf.get(), size);
   configFile.close();
 
-  StaticJsonBuffer<300> jsonBuffer;
-  JsonObject& root = jsonBuffer.parseObject(buf.get());
+  JsonDocument doc;
+  DeserializationError error = deserializeJson(doc, buf.get());
 
-  if (!root.success()) {
-    Serial.println("Failed to parse config file");
+  if (error) {
+    Serial.print("Failed to parse config file: ");
+    Serial.println(error.c_str());
     return false;
   }
+  JsonObject root = doc.as<JsonObject>();
 
   N_JSON_TO_CONFIG(sensors, "sensors");
   N_JSON_TO_CONFIG(decimate, "decimate");
@@ -84,8 +86,8 @@ bool loadConfig() {
 
 bool saveConfig() {
   Serial.println("saveConfig");
-  StaticJsonBuffer<300> jsonBuffer;
-  JsonObject& root = jsonBuffer.createObject();
+  JsonDocument doc;
+  JsonObject root = doc.to<JsonObject>();
 
   N_CONFIG_TO_JSON(sensors, "sensors");
   N_CONFIG_TO_JSON(decimate, "decimate");
@@ -104,7 +106,7 @@ bool saveConfig() {
   }
   else {
     Serial.println("Writing to config file");
-    root.printTo(configFile);
+    serializeJson(doc, configFile);
     configFile.close();
     return true;
   }
@@ -248,12 +250,14 @@ void handleJSON() {
   }
   else if (server.hasArg("plain")) {
     // parse the body as JSON object
-    StaticJsonBuffer<300> jsonBuffer;
-    JsonObject& root = jsonBuffer.parseObject(server.arg("plain"));
-    if (!root.success()) {
+    String body = server.arg("plain");
+    JsonDocument doc;
+    DeserializationError error = deserializeJson(doc, body);
+    if (error) {
       handleStaticFile("/reload_failure.html");
       return;
     }
+    JsonObject root = doc.as<JsonObject>();
     N_JSON_TO_CONFIG(sensors, "sensors");
     N_JSON_TO_CONFIG(decimate, "decimate");
     N_JSON_TO_CONFIG(calibrate, "calibrate");

@@ -170,8 +170,7 @@ void setup() {
 
   server.on("/json", HTTP_GET, [] {
     tic_web = millis();
-    StaticJsonBuffer<300> jsonBuffer;
-    JsonObject& root = jsonBuffer.createObject();
+    JsonDocument root;
     S_CONFIG_TO_JSON(redis, "redis");
     N_CONFIG_TO_JSON(port, "port");
     N_CONFIG_TO_JSON(duration, "duration");
@@ -179,7 +178,7 @@ void setup() {
     root["version"] = version;
     root["uptime"]  = long(millis() / 1000);
     String str;
-    root.printTo(str);
+    serializeJson(root, str);
     server.setContentLength(str.length());
     server.send(200, "application/json", str);
   });
