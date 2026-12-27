@@ -16,10 +16,15 @@
 #error ArduinoJson version 7 is required
 #endif
 
-/* these are for numbers */
-#define N_JSON_TO_CONFIG(x, y)   { if (root[y].is<float>()) { config.x = root[y].as<float>(); } }
+/* these are for integer numbers */
+#define N_JSON_TO_CONFIG(x, y)   { if (root[y].is<int>()) { config.x = root[y].as<int>(); } }
 #define N_CONFIG_TO_JSON(x, y)   { root[y] = config.x; }
 #define N_KEYVAL_TO_CONFIG(x, y) { if (server.hasArg(y))    { String str = server.arg(y); config.x = str.toFloat(); } }
+
+/* these are for floating point numbers */
+#define F_JSON_TO_CONFIG(x, y)   { if (root[y].is<float>()) { config.x = root[y].as<float>(); } }
+#define F_CONFIG_TO_JSON(x, y)   { root[y] = config.x; }
+#define F_KEYVAL_TO_CONFIG(x, y) { if (server.hasArg(y))    { String str = server.arg(y); config.x = str.toFloat(); } }
 
 /* these are for strings */
 #define S_JSON_TO_CONFIG(x, y)   { if (root[y].is<const char*>()) { strncpy(config.x, root[y].as<const char*>(), sizeof(config.x) - 1); config.x[sizeof(config.x) - 1] = '\0'; } }

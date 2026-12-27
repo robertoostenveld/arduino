@@ -31,13 +31,13 @@ static String getContentType(const String& path) {
 
 bool defaultConfig() {
   config.sensors = 8;
-  config.decimate = 1;
+  config.decimate = 2;
   config.raw = 1;
-  config.ahrs = 0;
+  config.ahrs = 1;
   config.quaternion = 0;
   config.temperature = 0;
   config.declination = 1.5167;
-  strncpy(config.destination, "192.168.1.34", 32);
+  strncpy(config.destination, "192.168.1.232", 32);
   config.port = 8000;
   return true;
 }
@@ -77,7 +77,7 @@ bool loadConfig() {
   N_JSON_TO_CONFIG(ahrs, "ahrs");
   N_JSON_TO_CONFIG(quaternion, "quaternion");
   N_JSON_TO_CONFIG(temperature, "temperature");
-  N_JSON_TO_CONFIG(declination, "declination");
+  F_JSON_TO_CONFIG(declination, "declination");
   S_JSON_TO_CONFIG(destination, "destination");
   N_JSON_TO_CONFIG(port, "port");
 
@@ -95,7 +95,7 @@ bool saveConfig() {
   N_CONFIG_TO_JSON(ahrs, "ahrs");
   N_CONFIG_TO_JSON(quaternion, "quaternion");
   N_CONFIG_TO_JSON(temperature, "temperature");
-  N_CONFIG_TO_JSON(declination, "declination");
+  F_CONFIG_TO_JSON(declination, "declination");
   S_CONFIG_TO_JSON(destination, "destination");
   N_CONFIG_TO_JSON(port, "port");
 
@@ -243,7 +243,7 @@ void handleJSON() {
     N_KEYVAL_TO_CONFIG(ahrs, "ahrs");
     N_KEYVAL_TO_CONFIG(quaternion, "quaternion");
     N_KEYVAL_TO_CONFIG(temperature, "temperature");
-    N_KEYVAL_TO_CONFIG(declination, "declination");
+    F_KEYVAL_TO_CONFIG(declination, "declination");
     S_KEYVAL_TO_CONFIG(destination, "destination");
     N_KEYVAL_TO_CONFIG(port, "port");
     handleStaticFile("/reload_success.html");
@@ -264,7 +264,7 @@ void handleJSON() {
     N_JSON_TO_CONFIG(ahrs, "ahrs");
     N_JSON_TO_CONFIG(quaternion, "quaternion");
     N_JSON_TO_CONFIG(temperature, "temperature");
-    N_JSON_TO_CONFIG(declination, "declination");
+    F_JSON_TO_CONFIG(declination, "declination");
     S_JSON_TO_CONFIG(destination, "destination");
     N_JSON_TO_CONFIG(port, "port");
     handleStaticFile("/reload_success.html");
