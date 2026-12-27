@@ -396,7 +396,7 @@ void loop() {
       mpu[i].mz = -zz;  // MPU9250 +Z = AK8963 -Z
     }
 
-    // Map from the MPU9250 PCB silkscreen coordinates to the Hammond 1551MINI enclosure coordinates that is attached to one of the arms or legs. The body coordinate system is ALS (X=anterior, Y=left, Z=superior))
+    // Map from the MPU9250 PCB silkscreen coordinates to the Hammond 1551MINI enclosure coordinates, which is attached to one of the arms or legs. The body coordinate system is ALS (X=anterior, Y=left, Z=superior))
     // The connector/cable side is pointing in the superior direction (+Z), the indented lid is pointing in the anterior direction (+X), the Y-axis is pointing to the left.
     xx = mpu[i].ax;
     yy = mpu[i].ay;
@@ -442,36 +442,44 @@ void loop() {
       // Pass gyro rate as rad/s.
       ahrs[i].update(-mpu[i].ax, mpu[i].ay, mpu[i].az, mpu[i].gx * DEG_TO_RAD, -mpu[i].gy * DEG_TO_RAD, -mpu[i].gz * DEG_TO_RAD, mpu[i].mx, -mpu[i].my, -mpu[i].mz, mpu[i].deltat);
 
-      // Define output variables from updated quaternion---these are Tait-Bryan
-      // angles in the NED coordinate system of the filter, where the positive
-      // z-axis is down toward Earth. Yaw is the angle between the x-axis and
-      // Earth magnetic North (or true North if corrected for local declination);
-      // looking down on the sensor, positive yaw is clockwise.
-      // Pitch is angle between the x-axis and the Earth ground plane, toward the
-      // Earth is positive, up toward the sky is negative. Roll is angle between
-      // sensor y-axis and Earth ground plane, y-axis up is positive roll. These
-      // arise from the definition of the homogeneous rotation matrix constructed
-      // from quaternions. Tait-Bryan angles as well as Euler angles are
-      // non-commutative; that is, the get the correct orientation the rotations
-      // must be applied in the correct order which for this configuration is yaw,
-      // pitch, and then roll.
-      // For more see http://en.wikipedia.org/wiki/Conversion_between_quaternions_and_Euler_angles which has additional links.
-
+      // Get the four quaternion values
       q = ahrs[i].getQ();
-      mpu[i].yaw = atan2(2.0f * (q[1] * q[2] + q[0] * q[3]), q[0] * q[0] + q[1] * q[1] - q[2] * q[2] - q[3] * q[3]);
-      mpu[i].pitch = -asin(2.0f * (q[1] * q[3] - q[0] * q[2]));
-      mpu[i].roll = atan2(2.0f * (q[0] * q[1] + q[2] * q[3]), q[0] * q[0] - q[1] * q[1] - q[2] * q[2] + q[3] * q[3]);
-      mpu[i].yaw *= RAD_TO_DEG;
-      mpu[i].pitch *= RAD_TO_DEG;
-      mpu[i].roll *= RAD_TO_DEG;
 
-      // The magnetic declination is the angle between magnetic north (the direction a compass needle points) and true north (geographic north along Earth's rotational axis).
-      // See http://www.ngdc.noaa.gov/geomag-web/#declination
-      // Declination of SparkFun Electronics (40°05'26.6"N 105°11'05.9"W) is 8° 30' E  ± 0° 21' (or 8.5°) on 2016-07-19
-      // Declination in Nijmegen (51°50'31.7"N 5°51'34.0"E) is 1° 31' (or 1.5167°) on 2017-12-16
-      mpu[i].yaw -= config.declination;
+      if (config.quaternion) {
+        // Output the quaternion values over OSC
+        String(id[i] + "/q").toCharArray(msgId, 16);
+        bundle.add(msgId).add(q[0]).add(q[1]).add(q[2]).add(q[3]);
+      }
 
       if (config.ahrs) {
+        // Define output variables from updated quaternion---these are Tait-Bryan
+        // angles in the NED coordinate system of the filter, where the positive
+        // z-axis is down toward Earth. Yaw is the angle between the x-axis and
+        // Earth magnetic North (or true North if corrected for local declination);
+        // looking down on the sensor, positive yaw is clockwise.
+        // Pitch is angle between the x-axis and the Earth ground plane, toward the
+        // Earth is positive, up toward the sky is negative. Roll is angle between
+        // sensor y-axis and Earth ground plane, y-axis up is positive roll. These
+        // arise from the definition of the homogeneous rotation matrix constructed
+        // from quaternions. Tait-Bryan angles as well as Euler angles are
+        // non-commutative; that is, the get the correct orientation the rotations
+        // must be applied in the correct order which for this configuration is yaw,
+        // pitch, and then roll.
+        // For more see http://en.wikipedia.org/wiki/Conversion_between_quaternions_and_Euler_angles which has additional links.
+
+        mpu[i].yaw = atan2(2.0f * (q[1] * q[2] + q[0] * q[3]), q[0] * q[0] + q[1] * q[1] - q[2] * q[2] - q[3] * q[3]);
+        mpu[i].pitch = -asin(2.0f * (q[1] * q[3] - q[0] * q[2]));
+        mpu[i].roll = atan2(2.0f * (q[0] * q[1] + q[2] * q[3]), q[0] * q[0] - q[1] * q[1] - q[2] * q[2] + q[3] * q[3]);
+        mpu[i].yaw *= RAD_TO_DEG;
+        mpu[i].pitch *= RAD_TO_DEG;
+        mpu[i].roll *= RAD_TO_DEG;
+
+        // The magnetic declination is the angle between magnetic north (the direction a compass needle points) and true north (geographic north along Earth's rotational axis).
+        // See http://www.ngdc.noaa.gov/geomag-web/#declination
+        // Declination of SparkFun Electronics (40°05'26.6"N 105°11'05.9"W) is 8° 30' E  ± 0° 21' (or 8.5°) on 2016-07-19
+        // Declination in Nijmegen (51°50'31.7"N 5°51'34.0"E) is 1° 31' (or 1.5167°) on 2017-12-16
+        mpu[i].yaw -= config.declination;
+
         // Output the AHRS values over OSC
         String(id[i] + "/roll").toCharArray(msgId, 16);
         bundle.add(msgId).add(mpu[i].roll);
@@ -480,9 +488,6 @@ void loop() {
         String(id[i] + "/pitch").toCharArray(msgId, 16);
         bundle.add(msgId).add(mpu[i].pitch);
       }
-      // Output the quaternion values over OSC
-      String(id[i] + "/q").toCharArray(msgId, 16);
-      bundle.add(msgId).add(q[0]).add(q[1]).add(q[2]).add(q[3]);
     }  // if ahrs or quaternion
 
     if (config.temperature) {
