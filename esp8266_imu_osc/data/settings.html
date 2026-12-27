@@ -47,6 +47,11 @@
     </div>
 
     <div class="field">
+        <label for="declination">declination:</label>
+        <input type="text" id="declination" name="declination" value="?" required>
+    </div>
+
+    <div class="field">
         <label for="destination">destination:</label>
         <input type="text" id="destination" name="destination" value="?" required>
     </div>
@@ -66,9 +71,16 @@
     const response = await fetch("json");
     const data = await response.json();
     console.log(data);
-    document.getElementById("var1").value = data["var1"];
-    document.getElementById("var2").value = data["var2"];
-    document.getElementById("var3").value = data["var3"];
+    document.getElementById("sensors").value = data["sensors"];
+    document.getElementById("decimate").value = data["decimate"];
+    document.getElementById("calibrate").value = data["calibrate"];
+    document.getElementById("raw").value = data["raw"];
+    document.getElementById("ahrs").value = data["ahrs"];
+    document.getElementById("quaternion").value = data["quaternion"];
+    document.getElementById("temperature").value = data["temperature"];
+    document.getElementById("declination").value = data["declination"];
+    document.getElementById("destination").value = data["destination"];
+    document.getElementById("port").value = data["port"];
   }
   updateContent();
 </script>

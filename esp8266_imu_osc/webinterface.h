@@ -17,7 +17,7 @@
 #endif
 
 /* these are for numbers */
-#define N_JSON_TO_CONFIG(x, y)   { if (root[y].is<int>()) { config.x = root[y].as<int>(); } }
+#define N_JSON_TO_CONFIG(x, y)   { if (root[y].is<float>()) { config.x = root[y].as<float>(); } }
 #define N_CONFIG_TO_JSON(x, y)   { root[y] = config.x; }
 #define N_KEYVAL_TO_CONFIG(x, y) { if (server.hasArg(y))    { String str = server.arg(y); config.x = str.toFloat(); } }
 
@@ -34,6 +34,7 @@ struct Config {
   int ahrs;
   int quaternion;
   int temperature;
+  float declination;
   char destination[32];
   int port;
 };

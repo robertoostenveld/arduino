@@ -17,5 +17,5 @@ The Arduino IDE version 1.8.x included in the menu an option to write data to th
 ~/Library/Arduino15/packages/esp8266/tools/mkspiffs/3.1.0-gcc10.3-e5f9fec/mkspiffs -c ./data -p 256 -b 8192 -s 0x1FA000 /tmp/esp8266_imu_osc.spiffs.bin
 
 # Upload (close Serial Monitor first)
-~/Library/Arduino15/packages/esp8266/tools/python3/3.7.2-post1/python3 ~/Library/Arduino15/packages/esp8266/hardware/esp8266/3.1.2/tools/upload.py --chip esp8266 --port /dev/cu.usbserial-3120 --baud 921600 --before default_reset --after hard_reset write_flash 0x200000 /tmp/esp8266_imu_osc.spiffs.bin
+~/Library/Arduino15/packages/esp8266/tools/python3/3.7.2-post1/python3 ~/Library/Arduino15/packages/esp8266/hardware/esp8266/3.1.2/tools/upload.py --chip esp8266 --port /dev/cu.usbserial-3110 --baud 921600 --before default_reset --after hard_reset write_flash 0x200000 /tmp/esp8266_imu_osc.spiffs.bin
 ```

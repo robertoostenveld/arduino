@@ -37,6 +37,7 @@ bool defaultConfig() {
   config.ahrs = 0;
   config.quaternion = 0;
   config.temperature = 0;
+  config.declination = 1.5167;
   strncpy(config.destination, "192.168.1.34", 32);
   config.port = 8000;
   return true;
@@ -78,6 +79,7 @@ bool loadConfig() {
   N_JSON_TO_CONFIG(ahrs, "ahrs");
   N_JSON_TO_CONFIG(quaternion, "quaternion");
   N_JSON_TO_CONFIG(temperature, "temperature");
+  N_JSON_TO_CONFIG(declination, "declination");
   S_JSON_TO_CONFIG(destination, "destination");
   N_JSON_TO_CONFIG(port, "port");
 
@@ -96,6 +98,7 @@ bool saveConfig() {
   N_CONFIG_TO_JSON(ahrs, "ahrs");
   N_CONFIG_TO_JSON(quaternion, "quaternion");
   N_CONFIG_TO_JSON(temperature, "temperature");
+  N_CONFIG_TO_JSON(declination, "declination");
   S_CONFIG_TO_JSON(destination, "destination");
   N_CONFIG_TO_JSON(port, "port");
 
@@ -235,7 +238,7 @@ void handleJSON() {
   Serial.println("handleJSON");
   printRequest();
 
-  if (server.hasArg("sensors") || server.hasArg("decimate") || server.hasArg("calibrate") || server.hasArg("raw") || server.hasArg("ahrs") || server.hasArg("quaternion") || server.hasArg("temperature") || server.hasArg("destination") || server.hasArg("port")) {
+  if (server.hasArg("sensors") || server.hasArg("decimate") || server.hasArg("calibrate") || server.hasArg("raw") || server.hasArg("ahrs") || server.hasArg("quaternion") || server.hasArg("temperature") || server.hasArg("declination") || server.hasArg("destination") || server.hasArg("port")) {
     // the body is key1=val1&key2=val2&key3=val3 and the ESP8266Webserver has already parsed it
     N_KEYVAL_TO_CONFIG(sensors, "sensors");
     N_KEYVAL_TO_CONFIG(decimate, "decimate");
@@ -244,6 +247,7 @@ void handleJSON() {
     N_KEYVAL_TO_CONFIG(ahrs, "ahrs");
     N_KEYVAL_TO_CONFIG(quaternion, "quaternion");
     N_KEYVAL_TO_CONFIG(temperature, "temperature");
+    N_KEYVAL_TO_CONFIG(declination, "declination");
     S_KEYVAL_TO_CONFIG(destination, "destination");
     N_KEYVAL_TO_CONFIG(port, "port");
     handleStaticFile("/reload_success.html");
@@ -265,6 +269,7 @@ void handleJSON() {
     N_JSON_TO_CONFIG(ahrs, "ahrs");
     N_JSON_TO_CONFIG(quaternion, "quaternion");
     N_JSON_TO_CONFIG(temperature, "temperature");
+    N_JSON_TO_CONFIG(declination, "declination");
     S_JSON_TO_CONFIG(destination, "destination");
     N_JSON_TO_CONFIG(port, "port");
     handleStaticFile("/reload_success.html");
