@@ -22,11 +22,6 @@
     </div>
 
     <div class="field">
-        <label for="calibrate">calibrate:</label>
-        <input type="text" id="calibrate" name="calibrate" value="?" required>
-    </div>
-
-    <div class="field">
         <label for="raw">raw:</label>
         <input type="text" id="raw" name="raw" value="?" required>
     </div>
@@ -73,7 +68,6 @@
     console.log(data);
     document.getElementById("sensors").value = data["sensors"];
     document.getElementById("decimate").value = data["decimate"];
-    document.getElementById("calibrate").value = data["calibrate"];
     document.getElementById("raw").value = data["raw"];
     document.getElementById("ahrs").value = data["ahrs"];
     document.getElementById("quaternion").value = data["quaternion"];

@@ -191,7 +191,6 @@ void setup() {
     JsonObject root = doc.to<JsonObject>();
     N_CONFIG_TO_JSON(sensors, "sensors");
     N_CONFIG_TO_JSON(decimate, "decimate");
-    N_CONFIG_TO_JSON(calibrate, "calibrate");
     N_CONFIG_TO_JSON(raw, "raw");
     N_CONFIG_TO_JSON(ahrs, "ahrs");
     N_CONFIG_TO_JSON(quaternion, "quaternion");
@@ -367,9 +366,9 @@ void loop() {
     // Calculate the magnetometer values in milliGauss
     // Get actual magnetometer value, this depends on scale being set
     // Include factory calibration per data sheet and user environmental corrections
-    mpu[i].mx = (float)mpu[i].magCount[0] * mpu[i].mRes * mpu[i].factoryMagCalibration[0] * mpu[i].magScale[0] - mpu[i].magBias[0];
-    mpu[i].my = (float)mpu[i].magCount[1] * mpu[i].mRes * mpu[i].factoryMagCalibration[1] * mpu[i].magScale[1] - mpu[i].magBias[1];
-    mpu[i].mz = (float)mpu[i].magCount[2] * mpu[i].mRes * mpu[i].factoryMagCalibration[2] * mpu[i].magScale[2] - mpu[i].magBias[2];
+    mpu[i].mx = ((float)mpu[i].magCount[0] * mpu[i].mRes * mpu[i].factoryMagCalibration[0] - mpu[i].magBias[0]) * mpu[i].magScale[0];
+    mpu[i].my = ((float)mpu[i].magCount[1] * mpu[i].mRes * mpu[i].factoryMagCalibration[1] - mpu[i].magBias[1]) * mpu[i].magScale[1];
+    mpu[i].mz = ((float)mpu[i].magCount[2] * mpu[i].mRes * mpu[i].factoryMagCalibration[2] - mpu[i].magBias[2]) * mpu[i].magScale[2];
 
     // The IMU accelerometer and gyroscope use the axes printed on the MPU9250 silkscreen, 
     // with +X and +Y in the plane of the board along the X and Y arrows and +Z pointing 

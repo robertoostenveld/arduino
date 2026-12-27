@@ -32,7 +32,6 @@ static String getContentType(const String& path) {
 bool defaultConfig() {
   config.sensors = 8;
   config.decimate = 1;
-  config.calibrate = 0;
   config.raw = 1;
   config.ahrs = 0;
   config.quaternion = 0;
@@ -74,7 +73,6 @@ bool loadConfig() {
 
   N_JSON_TO_CONFIG(sensors, "sensors");
   N_JSON_TO_CONFIG(decimate, "decimate");
-  N_JSON_TO_CONFIG(calibrate, "calibrate");
   N_JSON_TO_CONFIG(raw, "raw");
   N_JSON_TO_CONFIG(ahrs, "ahrs");
   N_JSON_TO_CONFIG(quaternion, "quaternion");
@@ -93,7 +91,6 @@ bool saveConfig() {
 
   N_CONFIG_TO_JSON(sensors, "sensors");
   N_CONFIG_TO_JSON(decimate, "decimate");
-  N_CONFIG_TO_JSON(calibrate, "calibrate");
   N_CONFIG_TO_JSON(raw, "raw");
   N_CONFIG_TO_JSON(ahrs, "ahrs");
   N_CONFIG_TO_JSON(quaternion, "quaternion");
@@ -238,11 +235,10 @@ void handleJSON() {
   Serial.println("handleJSON");
   printRequest();
 
-  if (server.hasArg("sensors") || server.hasArg("decimate") || server.hasArg("calibrate") || server.hasArg("raw") || server.hasArg("ahrs") || server.hasArg("quaternion") || server.hasArg("temperature") || server.hasArg("declination") || server.hasArg("destination") || server.hasArg("port")) {
+  if (server.hasArg("sensors") || server.hasArg("decimate") || server.hasArg("raw") || server.hasArg("ahrs") || server.hasArg("quaternion") || server.hasArg("temperature") || server.hasArg("declination") || server.hasArg("destination") || server.hasArg("port")) {
     // the body is key1=val1&key2=val2&key3=val3 and the ESP8266Webserver has already parsed it
     N_KEYVAL_TO_CONFIG(sensors, "sensors");
     N_KEYVAL_TO_CONFIG(decimate, "decimate");
-    N_KEYVAL_TO_CONFIG(calibrate, "calibrate");
     N_KEYVAL_TO_CONFIG(raw, "raw");
     N_KEYVAL_TO_CONFIG(ahrs, "ahrs");
     N_KEYVAL_TO_CONFIG(quaternion, "quaternion");
@@ -264,7 +260,6 @@ void handleJSON() {
     JsonObject root = doc.as<JsonObject>();
     N_JSON_TO_CONFIG(sensors, "sensors");
     N_JSON_TO_CONFIG(decimate, "decimate");
-    N_JSON_TO_CONFIG(calibrate, "calibrate");
     N_JSON_TO_CONFIG(raw, "raw");
     N_JSON_TO_CONFIG(ahrs, "ahrs");
     N_JSON_TO_CONFIG(quaternion, "quaternion");
