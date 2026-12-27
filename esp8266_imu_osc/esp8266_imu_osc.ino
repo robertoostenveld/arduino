@@ -31,7 +31,7 @@
 #include "tca9548a.h"
 #include "I2Cscan.h"
 
-#define debugLevel 2  // 0 = silent, 1 = blink led, 2 = print on serial console
+#define debugLevel 1  // 0 = silent, 1 = blink led, 2 = print on serial console
 #define maxSensors 8
 
 // this allows some sections of the code to be disabled for debugging purposes
@@ -270,7 +270,7 @@ void setup() {
       Serial.println("% of factory value");
 
       // Calibrate gyro and accelerometers, load biases in bias registers
-      mpu[i].calibrateMPU9250(mpu[i].gyroBias, mpu[i].accelBias);
+      // mpu[i].calibrateMPU9250(mpu[i].gyroBias, mpu[i].accelBias);
 
       mpu[i].initMPU9250();
       // Initialize device for active mode read of acclerometer, gyroscope, and temperature
@@ -305,21 +305,6 @@ void setup() {
       mpu[i].getAres();
       mpu[i].getGres();
       mpu[i].getMres();
-
-      if (config.calibrate == 1) {
-        // The next call delays for 4 seconds, and then records about 15 seconds of data to calculate bias and scale.
-        mpu[i].magCalMPU9250(mpu[i].magBias, mpu[i].magScale);
-
-        Serial.println("AK8963 mag biases (mG)");
-        Serial.println(mpu[i].magBias[0]);
-        Serial.println(mpu[i].magBias[1]);
-        Serial.println(mpu[i].magBias[2]);
-
-        Serial.println("AK8963 mag scale (mG)");
-        Serial.println(mpu[i].magScale[0]);
-        Serial.println(mpu[i].magScale[1]);
-        Serial.println(mpu[i].magScale[2]);
-      }
 
     }  // if (c == 0x71)
     else {
@@ -367,16 +352,16 @@ void loop() {
     mpu[i].readAccelData(mpu[i].accelCount);  // Read the x/y/z adc values
     // Now we'll calculate the accleration value into actual g's
     // This depends on scale being set
-    mpu[i].ax = (float)mpu[i].accelCount[0] * mpu[i].aRes;  // - mpu[i].accelBias[0];
-    mpu[i].ay = (float)mpu[i].accelCount[1] * mpu[i].aRes;  // - mpu[i].accelBias[1];
-    mpu[i].az = (float)mpu[i].accelCount[2] * mpu[i].aRes;  // - mpu[i].accelBias[2];
+    mpu[i].ax = (float)mpu[i].accelCount[0] * mpu[i].aRes - mpu[i].accelBias[0];
+    mpu[i].ay = (float)mpu[i].accelCount[1] * mpu[i].aRes - mpu[i].accelBias[1];
+    mpu[i].az = (float)mpu[i].accelCount[2] * mpu[i].aRes - mpu[i].accelBias[2];
 
     mpu[i].readGyroData(mpu[i].gyroCount);  // Read the x/y/z adc values
     // Calculate the gyro value into actual degrees per second
     // This depends on scale being set
-    mpu[i].gx = (float)mpu[i].gyroCount[0] * mpu[i].gRes;  // - mpu[i].gyroBias[0];
-    mpu[i].gy = (float)mpu[i].gyroCount[1] * mpu[i].gRes;  // - mpu[i].gyroBias[1];
-    mpu[i].gz = (float)mpu[i].gyroCount[2] * mpu[i].gRes;  // - mpu[i].gyroBias[2];
+    mpu[i].gx = (float)mpu[i].gyroCount[0] * mpu[i].gRes - mpu[i].gyroBias[0];
+    mpu[i].gy = (float)mpu[i].gyroCount[1] * mpu[i].gRes - mpu[i].gyroBias[1];
+    mpu[i].gz = (float)mpu[i].gyroCount[2] * mpu[i].gRes - mpu[i].gyroBias[2];
 
     mpu[i].readMagData(mpu[i].magCount);  // Read the x/y/z adc values
     // Calculate the magnetometer values in milliGauss
@@ -386,32 +371,9 @@ void loop() {
     mpu[i].my = (float)mpu[i].magCount[1] * mpu[i].mRes * mpu[i].factoryMagCalibration[1] * mpu[i].magScale[1] - mpu[i].magBias[1];
     mpu[i].mz = (float)mpu[i].magCount[2] * mpu[i].mRes * mpu[i].factoryMagCalibration[2] * mpu[i].magScale[2] - mpu[i].magBias[2];
 
-    if (config.calibrate > 1) {
-      // calibrate==2 means only for the first 30 seconds
-      // calibrate==3 means continuous
-      // the min value is negative, the max value is positive
-      mag_min[0] = MIN(mpu[i].mx, mag_min[0]);
-      mag_min[1] = MIN(mpu[i].my, mag_min[1]);
-      mag_min[2] = MIN(mpu[i].mz, mag_min[2]);
-      mag_max[0] = MAX(mpu[i].mx, mag_max[0]);
-      mag_max[1] = MAX(mpu[i].my, mag_max[1]);
-      mag_max[2] = MAX(mpu[i].mz, mag_max[2]);
-      // the sum of the min and max should be zero
-      mpu[i].magBias[0] = (mag_max[0] + mag_min[0]) / 2;
-      mpu[i].magBias[1] = (mag_max[1] + mag_min[1]) / 2;
-      mpu[i].magBias[2] = (mag_max[2] + mag_min[2]) / 2;
-      // the min and max themselves should be one
-      mag_scale[0] = (mag_max[0] - mag_min[0]) / 2;
-      mag_scale[1] = (mag_max[1] - mag_min[1]) / 2;
-      mag_scale[2] = (mag_max[2] - mag_min[2]) / 2;
-      mpu[i].magScale[0] = 3 * mag_scale[0] / (mag_scale[0] + mag_scale[1] + mag_scale[2]);
-      mpu[i].magScale[1] = 3 * mag_scale[1] / (mag_scale[0] + mag_scale[1] + mag_scale[2]);
-      mpu[i].magScale[2] = 3 * mag_scale[2] / (mag_scale[0] + mag_scale[1] + mag_scale[2]);
-    }
-
-    // Coordinate frame: the IMU accelerometer and gyroscope use the axes printed on the
-    // MPU9250 silkscreen, with +X and +Y in the plane of the board along the X and Y
-    // arrows and +Z pointing upward out of the board (a right-handed frame).
+    // The IMU accelerometer and gyroscope use the axes printed on the MPU9250 silkscreen, 
+    // with +X and +Y in the plane of the board along the X and Y arrows and +Z pointing 
+    // upward out of the board (a right-handed frame).
     // The integrated AK8963 magnetometer has a different orientation: its +X points
     // along MPU9250 +Y, its +Y along MPU9250 +X, and its +Z opposite to MPU9250 +Z.
     // Remap the magnetometer to the MPU9250 frame so that a, g and m all use the
@@ -422,6 +384,29 @@ void loop() {
     mpu[i].mx = +yy;  // MPU9250 +X = AK8963 +Y
     mpu[i].my = +xx;  // MPU9250 +Y = AK8963 +X
     mpu[i].mz = -zz;  // MPU9250 +Z = AK8963 -Z
+
+    // Map from the MPU9250 PCB silkscreen coordinates to the Hammond 1551MINI enclosure coordinates that is attached to one of the arms or legs. The body coordinate system is ALS (X=anterior, Y=left, Z=superior))
+    // The connector/cable side is pointing in the superior direction (+Z), the indented lid is pointing in the anterior direction (+X), the Y-axis is pointing to the left. 
+    xx = mpu[i].ax;
+    yy = mpu[i].ay;
+    zz = mpu[i].az;
+    mpu[i].ax = +zz;
+    mpu[i].ay = -xx;
+    mpu[i].az = -yy;
+
+    xx = mpu[i].gx;
+    yy = mpu[i].gy;
+    zz = mpu[i].gz;
+    mpu[i].gx = +zz;
+    mpu[i].gy = -xx;
+    mpu[i].gz = -yy;
+
+    xx = mpu[i].mx;
+    yy = mpu[i].my;
+    zz = mpu[i].mz;
+    mpu[i].mx = +zz;
+    mpu[i].my = -xx;
+    mpu[i].mz = -yy;
 
     if (config.raw) {
       // Output the raw values over OSC
@@ -437,20 +422,18 @@ void loop() {
       // Must be called before updating quaternions!
       mpu[i].updateTime();
 
-      // Rotate from the MPU9250 silkscreen frame (+Z upward) into a NED body frame
-      // (X = MPU9250 +X, Y = MPU9250 -Y, Z = MPU9250 -Z = down toward Earth)
-      // by 180 degrees about X. The accelerometer is negated because it measures
-      // +1g upward specific force, whereas the filter expects gravity (+1g down).
+      // Rotate by 180 degrees about X to go from the ALS enclosure/body coordinate frame with +Z upward into a NED coordinate system (X=north, Y=east, Z=down). 
+      // The accelerometer is negated because it measures +1g upward specific force, whereas the filter expects gravity (+1g down).
       // Pass gyro rate as rad/s.
       // MadgwickQuaternionUpdate(-mpu[i].ax, mpu[i].ay, mpu[i].az, mpu[i].gx * DEG_TO_RAD, -mpu[i].gy * DEG_TO_RAD, -mpu[i].gz * DEG_TO_RAD, mpu[i].mx, -mpu[i].my, -mpu[i].mz, mpu[i].deltat);
       MahonyQuaternionUpdate(-mpu[i].ax, mpu[i].ay, mpu[i].az, mpu[i].gx * DEG_TO_RAD, -mpu[i].gy * DEG_TO_RAD, -mpu[i].gz * DEG_TO_RAD, mpu[i].mx, -mpu[i].my, -mpu[i].mz, mpu[i].deltat);
 
       // Define output variables from updated quaternion---these are Tait-Bryan
       // angles in the NED coordinate system of the filter, where the positive
-      // z-axis is down toward Earth. Yaw is the angle between sensor x-axis and
+      // z-axis is down toward Earth. Yaw is the angle between the x-axis and
       // Earth magnetic North (or true North if corrected for local declination);
       // looking down on the sensor, positive yaw is clockwise.
-      // Pitch is angle between sensor x-axis and Earth ground plane, toward the
+      // Pitch is angle between the x-axis and the Earth ground plane, toward the
       // Earth is positive, up toward the sky is negative. Roll is angle between
       // sensor y-axis and Earth ground plane, y-axis up is positive roll. These
       // arise from the definition of the homogeneous rotation matrix constructed
