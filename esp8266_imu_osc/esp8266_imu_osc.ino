@@ -39,9 +39,6 @@
 #define ENABLE_MDNS
 #define ENABLE_IMU
 
-#define MIN(x, y) ((x) < (y) ? (x) : (y))
-#define MAX(x, y) ((x) > (y) ? (x) : (y))
-
 // Use either of these to select which I2C address your device is using
 #define MPU9250_ADDRESS MPU9250_ADDRESS_AD0
 // #define MPU9250_ADDRESS MPU9250_ADDRESS_AD1
@@ -52,23 +49,19 @@ const char* version = __DATE__ " / " __TIME__;
 
 tca9548a tca;
 MPU9250 mpu[maxSensors];
+// MadgwickQuaternion ahrs[maxSensors];
+MahonyQuaternion ahrs[maxSensors];
 String id[maxSensors] = { "/imu1", "/imu2", "/imu3", "/imu4", "/imu5", "/imu6", "/imu7", "/imu8" };
 
 // UDP destination address, these will be changed according to the configuration
 IPAddress outIp(192, 168, 1, 100);
-const unsigned int inPort = 9000, outPort = 8000;
+const unsigned int inPort = 9000;
 WiFiUDP Udp;
 
 float rate = 0.0f;
-float deltat = 0.0f, sum = 0.0f;     // integration interval for both filter schemes
 uint32_t Now = 0, Last[maxSensors];  // used to calculate integration interval
-uint32_t lastDisplay = 0, lastTemperature = 0, lastTransmit = 0;
-unsigned int debugCount = 0, measurementCount = 0;
-
-// For continous calibration
-float mag_min[3] = { -1e6, -1e6, -1e6 };
-float mag_max[3] = { 1e6, 1e6, 1e6 };
-float mag_scale[3] = { 1, 1, 1 };
+uint32_t lastDisplay = 0;
+unsigned int measurementCount = 0;
 
 // keep track of the timing of the web interface
 long tic_web = 0;
@@ -195,7 +188,7 @@ void setup() {
     N_CONFIG_TO_JSON(ahrs, "ahrs");
     N_CONFIG_TO_JSON(quaternion, "quaternion");
     N_CONFIG_TO_JSON(temperature, "temperature");
-    N_CONFIG_TO_JSON(declination, "declination");
+    F_CONFIG_TO_JSON(declination, "declination");
     S_CONFIG_TO_JSON(destination, "destination");
     N_CONFIG_TO_JSON(port, "port");
     root["version"] = version;
@@ -324,6 +317,21 @@ void setup() {
   Serial.println("====================================================");
 }
 
+bool readNewMagData(MPU9250& imu, int16_t* destination) {
+  if (!(imu.readByte(AK8963_ADDRESS, AK8963_ST1) & 0x01))
+    return false;
+
+  uint8_t rawData[7];
+  imu.readBytes(AK8963_ADDRESS, AK8963_XOUT_L, 7, rawData);
+  if (rawData[6] & 0x08)
+    return false;
+
+  destination[0] = ((int16_t)rawData[1] << 8) | rawData[0];
+  destination[1] = ((int16_t)rawData[3] << 8) | rawData[2];
+  destination[2] = ((int16_t)rawData[5] << 8) | rawData[4];
+  return true;
+}
+
 void loop() {
   OSCBundle bundle;
   char msgId[16];
@@ -362,30 +370,34 @@ void loop() {
     mpu[i].gy = (float)mpu[i].gyroCount[1] * mpu[i].gRes - mpu[i].gyroBias[1];
     mpu[i].gz = (float)mpu[i].gyroCount[2] * mpu[i].gRes - mpu[i].gyroBias[2];
 
-    mpu[i].readMagData(mpu[i].magCount);  // Read the x/y/z adc values
-    // Calculate the magnetometer values in milliGauss
-    // Get actual magnetometer value, this depends on scale being set
-    // Include factory calibration per data sheet and user environmental corrections
-    mpu[i].mx = ((float)mpu[i].magCount[0] * mpu[i].mRes * mpu[i].factoryMagCalibration[0] - mpu[i].magBias[0]) * mpu[i].magScale[0];
-    mpu[i].my = ((float)mpu[i].magCount[1] * mpu[i].mRes * mpu[i].factoryMagCalibration[1] - mpu[i].magBias[1]) * mpu[i].magScale[1];
-    mpu[i].mz = ((float)mpu[i].magCount[2] * mpu[i].mRes * mpu[i].factoryMagCalibration[2] - mpu[i].magBias[2]) * mpu[i].magScale[2];
+    float xx, yy, zz;
+    bool newMagData = readNewMagData(mpu[i], mpu[i].magCount);
 
-    // The IMU accelerometer and gyroscope use the axes printed on the MPU9250 silkscreen, 
-    // with +X and +Y in the plane of the board along the X and Y arrows and +Z pointing 
-    // upward out of the board (a right-handed frame).
-    // The integrated AK8963 magnetometer has a different orientation: its +X points
-    // along MPU9250 +Y, its +Y along MPU9250 +X, and its +Z opposite to MPU9250 +Z.
-    // Remap the magnetometer to the MPU9250 frame so that a, g and m all use the
-    // silkscreen axes (+Z upward).
-    float xx = mpu[i].mx;
-    float yy = mpu[i].my;
-    float zz = mpu[i].mz;
-    mpu[i].mx = +yy;  // MPU9250 +X = AK8963 +Y
-    mpu[i].my = +xx;  // MPU9250 +Y = AK8963 +X
-    mpu[i].mz = -zz;  // MPU9250 +Z = AK8963 -Z
+    if (newMagData) {
+      // Calculate the magnetometer values in milliGauss
+      // Get actual magnetometer value, this depends on scale being set
+      // Include factory calibration per data sheet and user environmental corrections
+      mpu[i].mx = ((float)mpu[i].magCount[0] * mpu[i].mRes * mpu[i].factoryMagCalibration[0] - mpu[i].magBias[0]) * mpu[i].magScale[0];
+      mpu[i].my = ((float)mpu[i].magCount[1] * mpu[i].mRes * mpu[i].factoryMagCalibration[1] - mpu[i].magBias[1]) * mpu[i].magScale[1];
+      mpu[i].mz = ((float)mpu[i].magCount[2] * mpu[i].mRes * mpu[i].factoryMagCalibration[2] - mpu[i].magBias[2]) * mpu[i].magScale[2];
+
+      // The IMU accelerometer and gyroscope use the axes printed on the MPU9250 silkscreen,
+      // with +X and +Y in the plane of the board along the X and Y arrows and +Z pointing
+      // upward out of the board (a right-handed frame).
+      // The integrated AK8963 magnetometer has a different orientation: its +X points
+      // along MPU9250 +Y, its +Y along MPU9250 +X, and its +Z opposite to MPU9250 +Z.
+      // Remap the magnetometer to the MPU9250 frame so that a, g and m all use the
+      // silkscreen axes (+Z upward).
+      xx = mpu[i].mx;
+      yy = mpu[i].my;
+      zz = mpu[i].mz;
+      mpu[i].mx = +yy;  // MPU9250 +X = AK8963 +Y
+      mpu[i].my = +xx;  // MPU9250 +Y = AK8963 +X
+      mpu[i].mz = -zz;  // MPU9250 +Z = AK8963 -Z
+    }
 
     // Map from the MPU9250 PCB silkscreen coordinates to the Hammond 1551MINI enclosure coordinates that is attached to one of the arms or legs. The body coordinate system is ALS (X=anterior, Y=left, Z=superior))
-    // The connector/cable side is pointing in the superior direction (+Z), the indented lid is pointing in the anterior direction (+X), the Y-axis is pointing to the left. 
+    // The connector/cable side is pointing in the superior direction (+Z), the indented lid is pointing in the anterior direction (+X), the Y-axis is pointing to the left.
     xx = mpu[i].ax;
     yy = mpu[i].ay;
     zz = mpu[i].az;
@@ -400,12 +412,14 @@ void loop() {
     mpu[i].gy = -xx;
     mpu[i].gz = -yy;
 
-    xx = mpu[i].mx;
-    yy = mpu[i].my;
-    zz = mpu[i].mz;
-    mpu[i].mx = +zz;
-    mpu[i].my = -xx;
-    mpu[i].mz = -yy;
+    if (newMagData) {
+      xx = mpu[i].mx;
+      yy = mpu[i].my;
+      zz = mpu[i].mz;
+      mpu[i].mx = +zz;
+      mpu[i].my = -xx;
+      mpu[i].mz = -yy;
+    }
 
     if (config.raw) {
       // Output the raw values over OSC
@@ -413,19 +427,20 @@ void loop() {
       bundle.add(msgId).add(mpu[i].ax).add(mpu[i].ay).add(mpu[i].az);
       String(id[i] + "/g").toCharArray(msgId, 16);
       bundle.add(msgId).add(mpu[i].gx).add(mpu[i].gy).add(mpu[i].gz);
-      String(id[i] + "/m").toCharArray(msgId, 16);
-      bundle.add(msgId).add(mpu[i].mx).add(mpu[i].my).add(mpu[i].mz);
+      if (newMagData) {
+        String(id[i] + "/m").toCharArray(msgId, 16);
+        bundle.add(msgId).add(mpu[i].mx).add(mpu[i].my).add(mpu[i].mz);
+      }
     }
 
-    if (config.ahrs || config.quaternion) {
+    if (newMagData && (config.ahrs || config.quaternion)) {
       // Must be called before updating quaternions!
       mpu[i].updateTime();
 
-      // Rotate by 180 degrees about X to go from the ALS enclosure/body coordinate frame with +Z upward into a NED coordinate system (X=north, Y=east, Z=down). 
+      // Rotate by 180 degrees about X to go from the ALS enclosure/body coordinate frame with +Z upward into a NED coordinate system (X=north, Y=east, Z=down).
       // The accelerometer is negated because it measures +1g upward specific force, whereas the filter expects gravity (+1g down).
       // Pass gyro rate as rad/s.
-      // MadgwickQuaternionUpdate(-mpu[i].ax, mpu[i].ay, mpu[i].az, mpu[i].gx * DEG_TO_RAD, -mpu[i].gy * DEG_TO_RAD, -mpu[i].gz * DEG_TO_RAD, mpu[i].mx, -mpu[i].my, -mpu[i].mz, mpu[i].deltat);
-      MahonyQuaternionUpdate(-mpu[i].ax, mpu[i].ay, mpu[i].az, mpu[i].gx * DEG_TO_RAD, -mpu[i].gy * DEG_TO_RAD, -mpu[i].gz * DEG_TO_RAD, mpu[i].mx, -mpu[i].my, -mpu[i].mz, mpu[i].deltat);
+      ahrs[i].update(-mpu[i].ax, mpu[i].ay, mpu[i].az, mpu[i].gx * DEG_TO_RAD, -mpu[i].gy * DEG_TO_RAD, -mpu[i].gz * DEG_TO_RAD, mpu[i].mx, -mpu[i].my, -mpu[i].mz, mpu[i].deltat);
 
       // Define output variables from updated quaternion---these are Tait-Bryan
       // angles in the NED coordinate system of the filter, where the positive
@@ -442,7 +457,7 @@ void loop() {
       // pitch, and then roll.
       // For more see http://en.wikipedia.org/wiki/Conversion_between_quaternions_and_Euler_angles which has additional links.
 
-      q = getQ();
+      q = ahrs[i].getQ();
       mpu[i].yaw = atan2(2.0f * (q[1] * q[2] + q[0] * q[3]), q[0] * q[0] + q[1] * q[1] - q[2] * q[2] - q[3] * q[3]);
       mpu[i].pitch = -asin(2.0f * (q[1] * q[3] - q[0] * q[2]));
       mpu[i].roll = atan2(2.0f * (q[0] * q[1] + q[2] * q[3]), q[0] * q[0] - q[1] * q[1] - q[2] * q[2] + q[3] * q[3]);
@@ -465,11 +480,9 @@ void loop() {
         String(id[i] + "/pitch").toCharArray(msgId, 16);
         bundle.add(msgId).add(mpu[i].pitch);
       }
-      if (config.quaternion) {
-        // Output the quaternion values over OSC
-        String(id[i] + "/q").toCharArray(msgId, 16);
-        bundle.add(msgId).add(q[0]).add(q[1]).add(q[2]).add(q[3]);
-      }
+      // Output the quaternion values over OSC
+      String(id[i] + "/q").toCharArray(msgId, 16);
+      bundle.add(msgId).add(q[0]).add(q[1]).add(q[2]).add(q[3]);
     }  // if ahrs or quaternion
 
     if (config.temperature) {
@@ -494,7 +507,7 @@ void loop() {
   // the previous section was in micros, the following section is in millis
   Now = millis();
 
-  // Update the debug information every second, independent of data rates
+  // Update the debug information once per second, independent of the data rate
   if ((debugLevel > 0) && (Now - lastDisplay) > 1000) {
 
     // blink green LED on and off every second
@@ -505,56 +518,55 @@ void loop() {
     }
 
     if (debugLevel > 1) {
-      for (int i = 0; i < 1; i++) {
+      Serial.println("------------------------------------------------------------------------------");
+      for (int i = 0; i < config.sensors; i++) {
         // Print acceleration values in milligs!
-        Serial.print("X-acceleration: ");
+        Serial.print(id[i]);
+        Serial.print(" ax: ");
         Serial.print(1000 * mpu[i].ax);
         Serial.print(" mg ");
-        Serial.print("Y-acceleration: ");
+        Serial.print(", ay: ");
         Serial.print(1000 * mpu[i].ay);
         Serial.print(" mg ");
-        Serial.print("Z-acceleration: ");
+        Serial.print(", az: ");
         Serial.print(1000 * mpu[i].az);
         Serial.println(" mg ");
 
         // Print gyro values in degree/sec
-        Serial.print("X-gyro rate: ");
+        Serial.print(id[i]);
+        Serial.print(" gx: ");
         Serial.print(mpu[i].gx, 3);
         Serial.print(" degrees/sec ");
-        Serial.print("Y-gyro rate: ");
+        Serial.print(", gy: ");
         Serial.print(mpu[i].gy, 3);
         Serial.print(" degrees/sec ");
-        Serial.print("Z-gyro rate: ");
+        Serial.print(", gz: ");
         Serial.print(mpu[i].gz, 3);
         Serial.println(" degrees/sec");
 
         // Print mag values in milliGauss
-        Serial.print("X-mag field: ");
+        Serial.print(id[i]);
+        Serial.print(" mx: ");
         Serial.print(mpu[i].mx);
         Serial.print(" mG ");
-        Serial.print("Y-mag field: ");
+        Serial.print(", my: ");
         Serial.print(mpu[i].my);
         Serial.print(" mG ");
-        Serial.print("Z-mag field: ");
+        Serial.print(", mz: ");
         Serial.print(mpu[i].mz);
         Serial.println(" mG");
 
         if (config.ahrs) {
           // Print AHRS values in degrees
-          Serial.print("Yaw, Pitch, Roll: ");
-          Serial.print(mpu[i].yaw, 2);
-          Serial.print(", ");
+          Serial.print(id[i]);
+          Serial.print(" pitch: ");
           Serial.print(mpu[i].pitch, 2);
-          Serial.print(", ");
+          Serial.print(", roll: ");
           Serial.print(mpu[i].roll, 2);
+          Serial.print(", yaw: ");
+          Serial.print(mpu[i].yaw, 2);
           Serial.println(" degrees");
         }  // if (config.ahrs)
-
-        if (config.temperature) {
-          Serial.print("Temperature: ");
-          Serial.print(mpu[i].temperature, 1);
-          Serial.println(" degrees C");
-        }
       }
     }  // if debugLevel>1
 
@@ -569,7 +581,6 @@ void loop() {
     bundle.send(Udp);
     Udp.endPacket();
     bundle.empty();
-    lastTransmit = Now;
     measurementCount = 0;
   }
 
