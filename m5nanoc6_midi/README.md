@@ -7,6 +7,7 @@ M5NanoC6 sketch that auto-detects an M5Stack 8Angle or 8Encoder unit on the Grov
 - Updates the unit's LEDs to reflect current values.
 - The switch on the unit selects MIDI channel 1 or 2.
 - The 8Encoder remembers its values separately for each MIDI channel.
+- MIDI is only sent while connected. After (re)connecting, the current values of both MIDI channels are sent once.
 - Pressing the M5NanoC6 button:
   - with the 8Encoder, sets all values to 0 on both MIDI channels (blackout).
   - with the 8Angle, resends the current knob positions on the selected MIDI channel.

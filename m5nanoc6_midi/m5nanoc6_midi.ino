@@ -35,7 +35,7 @@ bool lastbutton[8];
 
 bool running = false;    // false during setup
 bool connected = false;  // whether a computer is connected over Bluetooth
-bool resend_pending = false;
+bool ready = false;      // MIDI is only sent when this is true
 uint32_t connect_time = 0;
 bool flashing = false;
 uint32_t flash_start = 0;
@@ -52,8 +52,6 @@ void setLedColor() {
 
 // blink yellow after sending MIDI message, updateLed() returns it to the status color
 void flashLed() {
-  if (!midi.isConnected())
-    return;  // nothing is actually sent
   M5.Led.setAllColor(255, 255, 0);
   flashing = true;
   flash_start = millis();
@@ -88,16 +86,18 @@ void updateAngleLED(uint8_t knob, uint8_t value) {
 void updateAngleValue(bool sw, uint8_t knob, uint8_t value) {
   updateAngleLED(knob, value);
 
-  // the switch allows selecting MIDI channel 1 or 2
-  MIDIAddress controller = { knob, sw ? Channel_2 : Channel_1 };
-  midi.sendControlChange(controller, value);
+  if (ready) {
+    // the switch allows selecting MIDI channel 1 or 2
+    MIDIAddress controller = { knob, sw ? Channel_2 : Channel_1 };
+    midi.sendControlChange(controller, value);
+    flashLed();
+  }
 
   Serial.print(sw);
   Serial.print(" ");
   Serial.print(knob);
   Serial.print(" ");
   Serial.println(value);
-  flashLed();
 } // updateAngleValue
 
 void updateEncoderLED(uint8_t knob, int32_t value) {
@@ -106,31 +106,42 @@ void updateEncoderLED(uint8_t knob, int32_t value) {
   encoder8.setLEDColor(knob, rgb);
 } // updateEncoderLED
 
-void updateEncoderValue(bool sw, uint8_t knob, int32_t value, bool button) {
+void updateEncoderValue(bool sw, uint8_t knob, int32_t value) {
   updateEncoderLED(knob, value);
 
-  // the switch allows selecting MIDI channel 1 or 2
-  MIDIAddress controller = { knob, sw ? Channel_2 : Channel_1 };
-  midi.sendControlChange(controller, value);
-
-  if (button != lastbutton[knob]) {
-    lastbutton[knob] = button;
-    if (button) {
-      midi.sendNoteOn(controller, 127);
-    } else {
-      midi.sendNoteOff(controller, 0);
-    }
+  if (ready) {
+    // the switch allows selecting MIDI channel 1 or 2
+    MIDIAddress controller = { knob, sw ? Channel_2 : Channel_1 };
+    midi.sendControlChange(controller, value);
+    flashLed();
   }
 
   Serial.print(sw);
   Serial.print(" ");
   Serial.print(knob);
   Serial.print(" ");
-  Serial.print(value);
-  Serial.print(" ");
-  Serial.println(button);
-  flashLed();
+  Serial.println(value);
 } // updateEncoderValue
+
+// send a note when the button has been pressed or released
+void updateEncoderButton(bool sw, uint8_t knob, bool button) {
+  if (ready && button != lastbutton[knob]) {
+    lastbutton[knob] = button;
+    MIDIAddress note = { knob, sw ? Channel_2 : Channel_1 };
+    if (button) {
+      midi.sendNoteOn(note, 127);
+    } else {
+      midi.sendNoteOff(note, 0);
+    }
+    flashLed();
+
+    Serial.print(sw);
+    Serial.print(" ");
+    Serial.print(knob);
+    Serial.print(" ");
+    Serial.println(button);
+  }
+} // updateEncoderButton
 
 // send all current values on the selected MIDI channel, this also updates the LEDs
 void resendValues() {
@@ -140,29 +151,40 @@ void resendValues() {
       updateAngleValue(sw, knob, angle_value[knob]);
     } else if (device == DEVICE_ENCODER8) {
       encoder8.setEncoderValue(knob, encoder_value[sw][knob]);
-      updateEncoderValue(sw, knob, encoder_value[sw][knob], button[knob]);
+      updateEncoderValue(sw, knob, encoder_value[sw][knob]);
+      updateEncoderButton(sw, knob, button[knob]);
     }
   } // for each knob
 } // resendValues
 
-// keep track of the Bluetooth connection and resend the values once connected
+// send the values of the MIDI channel that is not selected, without changing the LEDs
+void resendOtherValues() {
+  for (uint8_t knob = 0; knob < 8; knob++) {
+    // the 8Angle has the same knob positions on both channels
+    uint8_t value = (device == DEVICE_ANGLE8) ? angle_value[knob] : encoder_value[!sw][knob];
+    midi.sendControlChange({ knob, sw ? Channel_1 : Channel_2 }, value);
+  } // for each knob
+} // resendOtherValues
+
+// keep track of the Bluetooth connection and resend the values of both channels once connected
 void updateConnection() {
   if (midi.isConnected() != connected) {
     connected = !connected;
-    resend_pending = connected;
+    ready = false;
     connect_time = millis();
     flashing = false;
     setLedColor();
   }
 
-  if (resend_pending && millis() - connect_time >= CONNECT_DELAY) {
-    resend_pending = false;
+  if (connected && !ready && millis() - connect_time >= CONNECT_DELAY) {
+    ready = true;
     resendValues();
+    resendOtherValues();
   }
 } // updateConnection
 
 // 8Encoder: set all CCs to 0 on both MIDI channels
-// 8Angle: resend the knob positions on the selected MIDI channel only
+// 8Angle: resend the knob positions on the currently selected MIDI channel
 void blackout() {
   for (uint8_t knob = 0; knob < 8; knob++) {
     if (device == DEVICE_ANGLE8) {
@@ -171,13 +193,14 @@ void blackout() {
       updateAngleValue(sw, knob, angle_value[knob]);
 
     } else if (device == DEVICE_ENCODER8) {
-      midi.sendControlChange({ knob, sw ? Channel_1 : Channel_2 }, 0);  // the channel that is not selected
+      if (ready)
+        midi.sendControlChange({ knob, sw ? Channel_1 : Channel_2 }, 0);  // the channel that is not selected
 
       // set the encoder value to 0 on both channels
       encoder_value[0][knob] = 0;
       encoder_value[1][knob] = 0;
       encoder8.setEncoderValue(knob, 0);
-      updateEncoderValue(sw, knob, 0, button[knob]);
+      updateEncoderValue(sw, knob, 0);
     }
   } // for each knob
 } // blackout
@@ -216,6 +239,7 @@ void setup() {
       angle_value[knob] = readAngleValue(knob);
       updateAngleValue(sw, knob, angle_value[knob]);
     }
+
   } else if (device == DEVICE_ENCODER8) {
     sw = encoder8.getSwitchStatus();
     updateSwitch(sw);
@@ -226,7 +250,7 @@ void setup() {
       button[knob] = false;
       lastbutton[knob] = false;
       encoder8.setEncoderValue(knob, encoder_value[sw][knob]);
-      updateEncoderValue(sw, knob, encoder_value[sw][knob], button[knob]);
+      updateEncoderValue(sw, knob, encoder_value[sw][knob]);
     }
   } // which device
 
@@ -248,23 +272,26 @@ void loop() {
   if (device == DEVICE_ANGLE8) {
     bool newsw = angle8.getDigitalInput();
     if (newsw != sw) {
+      // the MIDI channel switch has changed, update the switch state and LEDs
       updateSwitch(newsw);
       sw = newsw;
 
       resendValues();
     } // if switch changed
 
+    // check for changes in the angle knob positions and update accordingly
     for (uint8_t knob = 0; knob < ANGLE8_TOTAL_ADC; knob++) {
       uint8_t newvalue = readAngleValue(knob);
       if (angle_value[knob] != newvalue) {
         angle_value[knob] = newvalue;
         updateAngleValue(sw, knob, angle_value[knob]);
       }
-    } // for each knob
+    } // for each angle knob
 
   } else if (device == DEVICE_ENCODER8) {
     bool newsw = encoder8.getSwitchStatus();
     if (newsw != sw) {
+      // the MIDI channel switch has changed, update the switch state and LEDs
       updateSwitch(newsw);
       sw = newsw;
 
@@ -275,10 +302,11 @@ void loop() {
       bool newbutton = !encoder8.getButtonStatus(knob);  // the pushbutton seems to be inverted
       if (button[knob] != newbutton) {
         button[knob] = newbutton;
-        updateEncoderValue(sw, knob, encoder_value[sw][knob], button[knob]);
+        updateEncoderButton(sw, knob, button[knob]);
       }
     } // for each encoder button
 
+    // check for changes in the encoder values and update accordingly
     for (uint8_t knob = 0; knob < 8; knob++) {
       int32_t newvalue = encoder8.getEncoderValue(knob);
       if (encoder_value[sw][knob] != newvalue) {
@@ -290,9 +318,9 @@ void loop() {
           encoder8.setEncoderValue(knob, newvalue);
         }
         encoder_value[sw][knob] = newvalue;
-        updateEncoderValue(sw, knob, encoder_value[sw][knob], button[knob]);
+        updateEncoderValue(sw, knob, encoder_value[sw][knob]);
       }
-    } // for each encoder
+    } // for each encoder knob
 
   } // which device
 } // loop

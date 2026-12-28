@@ -7,9 +7,10 @@ M5AtomS3U sketch that auto-detects an M5Stack 8Angle or 8Encoder unit on the Gro
 - Updates the unit's LEDs to reflect current values.
 - The switch on the unit selects MIDI channel 1 or 2.
 - The 8Encoder remembers its values separately for each MIDI channel.
+- MIDI is only sent while connected. After (re)connecting, the current values of both MIDI channels are sent once.
 - Pressing the AtomS3U button:
   - with the 8Encoder, sets all values to 0 on both MIDI channels (blackout).
   - with the 8Angle, resends the current knob positions on the selected MIDI channel.
 - Requires USB Mode and the Upload Mode to be set to "USB-OTG (TinyUSB)" for USB MIDI.
 
-The M5AtomS3U LED shows the status: red during setup (blinking if no unit is found), green when running, and a yellow flash when MIDI is sent.
+The M5AtomS3U LED shows the status: red during setup (blinking if no unit is found), blue while MIDI is not connected, green when connected, and a yellow flash when MIDI is sent.
