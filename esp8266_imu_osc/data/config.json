@@ -4,6 +4,8 @@
 	"raw": 1,
 	"ahrs": 1,
 	"quaternion": 0,
+	"rate": 0,
+	"time": 0,
 	"temperature": 0,
 	"declination": 1.5167,
 	"destination": "192.168.1.232",

@@ -37,6 +37,16 @@
     </div>
 
     <div class="field">
+        <label for="rate">rate:</label>
+        <input type="text" id="rate" name="rate" value="?" required>
+    </div>
+
+    <div class="field">
+        <label for="time">time:</label>
+        <input type="text" id="time" name="time" value="?" required>
+    </div>
+
+    <div class="field">
         <label for="temperature">temperature:</label>
         <input type="text" id="temperature" name="temperature" value="?" required>
     </div>
@@ -72,6 +82,8 @@
     document.getElementById("ahrs").value = data["ahrs"];
     document.getElementById("quaternion").value = data["quaternion"];
     document.getElementById("temperature").value = data["temperature"];
+    document.getElementById("rate").value = data["rate"];
+    document.getElementById("time").value = data["time"];
     document.getElementById("declination").value = data["declination"];
     document.getElementById("destination").value = data["destination"];
     document.getElementById("port").value = data["port"];

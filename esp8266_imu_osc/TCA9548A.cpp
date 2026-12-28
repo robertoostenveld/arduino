@@ -1,21 +1,20 @@
-#include "tca9548a.h"
+#include "TCA9548A.h"
 
-tca9548a::tca9548a(void) {
+TCA9548A::TCA9548A(void) {
 }
 
-tca9548a::~tca9548a(void) {
+TCA9548A::~TCA9548A(void) {
 }
 
-void tca9548a::select(uint8_t channel) {
+void TCA9548A::select(uint8_t channel) {
   if (channel > 7) return;
   Wire.beginTransmission(TCA9548A_ADDRESS);
   Wire.write(1 << channel);
   Wire.endTransmission();
 }
 
-void tca9548a::disable(void) {
+void TCA9548A::disable(void) {
   Wire.beginTransmission(TCA9548A_ADDRESS);
   Wire.write(0);  // no channel selected
   Wire.endTransmission();
 }
-

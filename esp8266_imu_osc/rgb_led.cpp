@@ -7,11 +7,11 @@ void ledInit() {
 }
 
 #ifdef COMMON_ANODE
-  #define LED_ON  LOW
-  #define LED_OFF HIGH
+#define LED_ON LOW
+#define LED_OFF HIGH
 #else
-  #define LED_ON  HIGH
-  #define LED_OFF LOW
+#define LED_ON HIGH
+#define LED_OFF LOW
 #endif
 
 void ledRed() {

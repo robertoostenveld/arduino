@@ -1,0 +1,38 @@
+1. Reduce I²C transactions. Read accelerometer, temperature, and gyroscope registers in one burst instead of separate transfers. Also avoid repeatedly calling Wire.setClock() inside every library operation.
+2. Avoid blocking waits. The loop waits for each sensor with while (...) delay(1). Use data-ready interrupts or a non-blocking scheduler so one slow/missing IMU does not stall all sensors.
+3. Precompute OSC addresses. Expressions such as String(id[i] + "/a").toCharArray(...) allocate temporary String objects repeatedly. Store fixed OSC address strings once during setup.
+4. Parse the destination IP only when configuration changes. outIp.fromString(config.destination) currently runs for every packet.
+5. Reduce magnetometer bottlenecks. The AHRS update only runs when new magnetometer data arrives, limiting orientation updates to the magnetometer rate. Consider updating with the latest magnetometer sample at the gyro/accelerometer rate.
+6. Disable unnecessary output. Avoid sending quaternion data unless config.quaternion is enabled. This currently appears to be sent whenever either AHRS or quaternion output is enabled.
+7. Minimize debug and web overhead. Keep serial diagnostics disabled in production and consider servicing the web server less aggressively or on a timed schedule.
+8. Reuse packet/buffer storage. Reusing OSC and character buffers can reduce heap churn and ESP8266 String fragmentation.
+9. Use compile-time feature flags. Exclude unused temperature, raw, quaternion, calibration, or web functionality from builds where they are not needed.
+10. Measure before and after. Track per-sensor acquisition time, I²C wait time, filter time, OSC serialization time, and packet transmission time to identify the actual bottleneck.
+11. Combine magnetometer reads into one 8-byte burst. AK8963_ST1 (0x02) through AK8963_ST2 (0x09) are contiguous: read them in one readBytes(AK8963_ADDRESS, AK8963_ST1, 8, ...) instead of readByte(ST1) + readBytes(XOUT_L, 7) in readNewMagData(). Check raw[0] & 0x01 for DRDY, raw[1..6] for X/Y/Z, and raw[7] & 0x08 for overflow; reading ST2 last still releases the data latch. This halves magnetometer I²C transactions.
+12. Run the CPU at 160 MHz. The d1_mini default is 80 MHz and the ESP8266 has no hardware FPU, so every float operation, sqrt(), atan2(), and asin() is software-emulated. Tools -> CPU Frequency -> 160 MHz (or --fqbn esp8266:esp8266:d1_mini:xtal=160) roughly doubles filter, Euler-angle, and OSC speed with no code change.
+13. Use OSCBufferedPrint for UDP output. OSCBundle::send(Udp) and OSCMessage::send(Udp) call Udp.write() dozens of times per bundle, often 1 to 4 bytes at a time. The installed OSC 4.0.0 library already ships OSCBufferedPrint.h (see examples/WiFiSendBundle/WiFiSendBundle.ino): declare a static uint8_t txBuf[...] outside loop(), wrap Udp in OSCBufferedPrint out(Udp, txBuf, sizeof(txBuf)), call bundle.send(out) then out.flush() before Udp.endPacket() so the packet goes out in one Udp.write() with no heap allocation.
+14. Keep UDP bundles below the ~1500 byte WiFi MTU. With 8 sensors and raw+ahrs enabled a single bundle is roughly 1.7 to 2.4 KB (more with quaternion/temperature), which forces IP fragmentation; losing one fragment drops the whole bundle. Send one bundle per sensor (or per 2 to 4 sensors) under ~1400 bytes to improve effective throughput and reduce jitter.
+15. Avoid heap-heavy OSCMessage allocation in the hot loop. OSCBundle::add() allocates a new OSCMessage and malloc()s the address string, and each .add(float) malloc()s/realloc()s argument storage (OSCMessage.cpp, OSCData.cpp); bundle.empty() frees it all every packet. Preallocate and reuse OSCMessage objects, or send plain OSC messages without OSCBundle if the receiver accepts them.
+16. Fix the Mahony integration bug before increasing the AHRS rate. In quaternionFilters.cpp MahonyQuaternion::update(): q1 is overwritten on the line computing q1, then the new q1 is used to update q2, q3, and q4. Save pd = q1 (matching pa/pb/pc) or use local temporaries for all four derivatives, as MadgwickQuaternion::update() does.
+17. Make /rate and /time optional. They are currently computed and added to the bundle unconditionally for every sensor on every pass (esp8266_imu_osc.ino). Add config flags if the receiver does not need them.
+18. Validate configuration values on load and save. Clamp config.sensors to 1..maxSensors (8) and config.decimate to >= 1: sensors > 8 would read past mpu[], id[], Last[] and ahrs[], and decimate == 0 would trigger a divide-by-zero crash.
+19. Consider a fast inverse square root for the filter norms. sqrt() is called 4 to 5 times per Mahony/Madgwick update plus once per Euler conversion on every sensor; a fast rsqrt approximation can shave CPU time if profiling (item 10) shows the filter is CPU-bound.
+20. Call MDNS.update() in loop() so mDNS queries for IMU-OSC.local are answered after startup (ESP8266 mDNS requires it).
+
+Implemented so far (checklist):
+- [x] Removed SPI-only code from MPU9250.h/cpp; replaced <SPI.h> with <Arduino.h>.
+- [x] MPU9250 _interfaceSpeed is now set once in initMPU9250() (default 400000 Hz) instead of on every writeByteWire() call (item 1, second part).
+- [x] Burst reads: MPU9250::readBurstData() reads accel+temp+gyro in one 14-byte transfer (ACCEL_XOUT_H..GYRO_ZOUT_L), and readNewMagData() reads ST1+XYZ+ST2 in one 8-byte transfer (items 1 and 11).
+- [x] Replaced the blocking while (INT_STATUS) delay(1) with non-blocking per-sensor polling, yield() on idle passes, and a decimate <= 1 guard (item 2, first part).
+- [x] Added MDNS.update() inside #ifdef ENABLE_MDNS in loop() (item 20).
+- [x] outIp.fromString(config.destination) moved out of loop() into parseDestination(), called from defaultConfig(), loadConfig(), and handleJSON() (item 4).
+- [x] OSC addresses precomputed once in setup() into oscAddress[maxSensors][OSC_MSG_COUNT][16], removing all String(id[i] + "/...") allocations from loop() (item 3).
+- [x] Quaternion output is already guarded by config.quaternion in the main loop, so item 6's concern no longer applies.
+- [x] Replaced OSCBundle/OSCMessage heap allocation with a reused static uint8_t txBuffer[512] and direct OSC 1.0 bundle serialization (appendOscMessage/beginBundle), sending the whole packet in one Udp.write() with zero heap allocation (items 8, 13, 15; OSCBundle.h include removed).
+- [x] Send one OSC bundle per sensor (item 14): each ready sensor gets its own <=512 byte bundle (worst case ~264 bytes with all outputs enabled), avoiding IP fragmentation; per-sensor sampleCount[] applies config.decimate and skips OSC serialization on decimated samples.
+- [x] /rate and /time OSC output are now optional via config.rate / config.time (JSON keys "rate" / "time"), defaulting to 0; added to Config, defaultConfig/loadConfig/saveConfig, GET /json, handleJSON, data/config.json and data/settings.html (item 17).
+- [x] Fixed the Mahony integration bug in quaternionFilters.cpp: saved pd = q1 before updating q1 so q2/q3/q4 derivatives use the previous quaternion rather than the already-updated q1 (item 16).
+- [x] Added validateConfig() called on load, save, defaultConfig(), and handleJSON(): clamps sensors to 1..MAX_SENSORS (8), decimate to 1..65535, port to 1..65535, declination to -180..180 (non-finite -> 0), normalizes boolean flags, and null-terminates destination (item 18).
+- [x] Fixed per-sensor /rate: replaced 1/(Now - Last[i]) (which reflected polling-order service latency) with a 1-second per-sensor sample counter (sensorRate[]), and rotate the scan start index each pass so no sensor is systematically favored.
+- [ ] Items 5, 7, 9, 10, 12, 19 remain to be done.
+
