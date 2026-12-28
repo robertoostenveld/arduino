@@ -14,7 +14,7 @@ Firmware version:
 <div id="version" name="version">?</div>
 
 Uptime:
-<div id="uptime" name"uptime">?</div>
+<div id="uptime" name="uptime">?</div>
 
 Sample rate:
 <div id="rate" name="rate">?</div>
@@ -26,7 +26,7 @@ Sample rate:
     console.log(data);
     document.getElementById("version").innerHTML = data["version"];
     document.getElementById("uptime").innerHTML = data["uptime"];
-    document.getElementById("rate").innerHTML = data["rate"];
+    document.getElementById("rate").innerHTML = data["sensorrate"];
   }
   updateContent();
 </script>

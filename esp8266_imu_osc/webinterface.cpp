@@ -31,39 +31,33 @@ static String getContentType(const String& path) {
 /***************************************************************************/
 
 bool defaultConfig() {
-  config.sensors = 8;
-  config.decimate = 2;
   config.raw = 1;
   config.ahrs = 1;
   config.quaternion = 0;
   config.rate = 0;
   config.time = 0;
   config.temperature = 0;
+  config.decimate = 2;
   config.declination = 1.5167;
-  strncpy(config.destination, "192.168.1.232", 32);
+  strncpy(config.address, "192.168.1.232", 32);
   config.port = 8000;
   validateConfig();
-  parseDestination();
+  parseAddress();
   return true;
 }
 
 void validateConfig() {
-  if (config.sensors < 1)
-    config.sensors = 1;
-  else if (config.sensors > MAX_SENSORS)
-    config.sensors = MAX_SENSORS;
-
-  if (config.decimate < 1)
-    config.decimate = 1;
-  else if (config.decimate > 65535)
-    config.decimate = 65535;
-
   config.raw = config.raw ? 1 : 0;
   config.ahrs = config.ahrs ? 1 : 0;
   config.quaternion = config.quaternion ? 1 : 0;
   config.rate = config.rate ? 1 : 0;
   config.time = config.time ? 1 : 0;
   config.temperature = config.temperature ? 1 : 0;
+
+  if (config.decimate < 1)
+    config.decimate = 1;
+  else if (config.decimate > 65535)
+    config.decimate = 65535;
 
   if (isnan(config.declination) || isinf(config.declination))
     config.declination = 0.0f;
@@ -77,7 +71,7 @@ void validateConfig() {
   else if (config.port > 65535)
     config.port = 65535;
 
-  config.destination[sizeof(config.destination) - 1] = '\0';
+  config.address[sizeof(config.address) - 1] = '\0';
 }
 
 bool loadConfig() {
@@ -95,8 +89,9 @@ bool loadConfig() {
     return false;
   }
 
-  std::unique_ptr<char[]> buf(new char[size]);
+  std::unique_ptr<char[]> buf(new char[size + 1]);
   configFile.readBytes(buf.get(), size);
+  buf[size] = '\0';
   configFile.close();
 
   JsonDocument doc;
@@ -109,7 +104,6 @@ bool loadConfig() {
   }
   JsonObject root = doc.as<JsonObject>();
 
-  N_JSON_TO_CONFIG(sensors, "sensors");
   N_JSON_TO_CONFIG(decimate, "decimate");
   N_JSON_TO_CONFIG(raw, "raw");
   N_JSON_TO_CONFIG(ahrs, "ahrs");
@@ -118,16 +112,16 @@ bool loadConfig() {
   N_JSON_TO_CONFIG(time, "time");
   N_JSON_TO_CONFIG(temperature, "temperature");
   F_JSON_TO_CONFIG(declination, "declination");
-  S_JSON_TO_CONFIG(destination, "destination");
+  S_JSON_TO_CONFIG(address, "address");
   N_JSON_TO_CONFIG(port, "port");
 
   validateConfig();
-  parseDestination();
+  parseAddress();
   return true;
 }
 
-void parseDestination() {
-  outIp.fromString(config.destination);
+void parseAddress() {
+  outIp.fromString(config.address);
 }
 
 bool saveConfig() {
@@ -136,7 +130,6 @@ bool saveConfig() {
   JsonDocument doc;
   JsonObject root = doc.to<JsonObject>();
 
-  N_CONFIG_TO_JSON(sensors, "sensors");
   N_CONFIG_TO_JSON(decimate, "decimate");
   N_CONFIG_TO_JSON(raw, "raw");
   N_CONFIG_TO_JSON(ahrs, "ahrs");
@@ -145,7 +138,7 @@ bool saveConfig() {
   N_CONFIG_TO_JSON(time, "time");
   N_CONFIG_TO_JSON(temperature, "temperature");
   F_CONFIG_TO_JSON(declination, "declination");
-  S_CONFIG_TO_JSON(destination, "destination");
+  S_CONFIG_TO_JSON(address, "address");
   N_CONFIG_TO_JSON(port, "port");
 
   File configFile = SPIFFS.open("/config.json", "w");
@@ -282,9 +275,8 @@ void handleJSON() {
   Serial.println("handleJSON");
   printRequest();
 
-  if (server.hasArg("sensors") || server.hasArg("decimate") || server.hasArg("raw") || server.hasArg("ahrs") || server.hasArg("quaternion") || server.hasArg("temperature") || server.hasArg("rate") || server.hasArg("time") || server.hasArg("declination") || server.hasArg("destination") || server.hasArg("port")) {
+  if (server.hasArg("decimate") || server.hasArg("raw") || server.hasArg("ahrs") || server.hasArg("quaternion") || server.hasArg("temperature") || server.hasArg("rate") || server.hasArg("time") || server.hasArg("declination") || server.hasArg("address") || server.hasArg("port")) {
     // the body is key1=val1&key2=val2&key3=val3 and the ESP8266Webserver has already parsed it
-    N_KEYVAL_TO_CONFIG(sensors, "sensors");
     N_KEYVAL_TO_CONFIG(decimate, "decimate");
     N_KEYVAL_TO_CONFIG(raw, "raw");
     N_KEYVAL_TO_CONFIG(ahrs, "ahrs");
@@ -293,7 +285,7 @@ void handleJSON() {
     N_KEYVAL_TO_CONFIG(rate, "rate");
     N_KEYVAL_TO_CONFIG(time, "time");
     F_KEYVAL_TO_CONFIG(declination, "declination");
-    S_KEYVAL_TO_CONFIG(destination, "destination");
+    S_KEYVAL_TO_CONFIG(address, "address");
     N_KEYVAL_TO_CONFIG(port, "port");
     handleStaticFile("/reload_success.html");
   } else if (server.hasArg("plain")) {
@@ -306,7 +298,6 @@ void handleJSON() {
       return;
     }
     JsonObject root = doc.as<JsonObject>();
-    N_JSON_TO_CONFIG(sensors, "sensors");
     N_JSON_TO_CONFIG(decimate, "decimate");
     N_JSON_TO_CONFIG(raw, "raw");
     N_JSON_TO_CONFIG(ahrs, "ahrs");
@@ -315,7 +306,7 @@ void handleJSON() {
     N_JSON_TO_CONFIG(rate, "rate");
     N_JSON_TO_CONFIG(time, "time");
     F_JSON_TO_CONFIG(declination, "declination");
-    S_JSON_TO_CONFIG(destination, "destination");
+    S_JSON_TO_CONFIG(address, "address");
     N_JSON_TO_CONFIG(port, "port");
     handleStaticFile("/reload_success.html");
   } else {
@@ -324,7 +315,7 @@ void handleJSON() {
   }
 
   validateConfig();
-  parseDestination();
+  parseAddress();
   saveConfig();
 
   // blink five times, this takes 2 seconds
@@ -337,30 +328,4 @@ void handleJSON() {
 
   // some of the settings require re-initialization
   ESP.restart();
-}
-
-void handleFileUpload() {  // upload a new file to the SPIFFS
-  File fsUploadFile;       // a File object to temporarily store the received file
-  HTTPUpload& upload = server.upload();
-  if (upload.status == UPLOAD_FILE_START) {
-    String filename = upload.filename;
-    if (!filename.startsWith("/")) filename = "/" + filename;
-    Serial.print("handleFileUpload Name: ");
-    Serial.println(filename);
-    fsUploadFile = SPIFFS.open(filename, "w");  // Open the file for writing in SPIFFS (create if it doesn't exist)
-    filename = String();
-  } else if (upload.status == UPLOAD_FILE_WRITE) {
-    if (fsUploadFile)
-      fsUploadFile.write(upload.buf, upload.currentSize);  // Write the received bytes to the file
-  } else if (upload.status == UPLOAD_FILE_END) {
-    if (fsUploadFile) {      // If the file was successfully created
-      fsUploadFile.close();  // Close the file again
-      Serial.print("handleFileUpload Size: ");
-      Serial.println(upload.totalSize);
-      server.sendHeader("Location", "/success.html");  // Redirect the client to the success page
-      server.send(303);
-    } else {
-      server.send(500, "text/plain", "500: couldn't create file");
-    }
-  }
 }

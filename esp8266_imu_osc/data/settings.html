@@ -11,9 +11,42 @@
 <h1>Settings</h1>
 <form id="settings-form" method="post" action="json">
 
+    <!-- an unchecked box is not submitted, the server then uses the hidden 0 that follows it -->
+
     <div class="field">
-        <label for="sensors">sensors:</label>
-        <input type="text" id="sensors" name="sensors" value="?" required>
+        <label for="raw">raw:</label>
+        <input type="checkbox" id="raw" name="raw" value="1">
+        <input type="hidden" name="raw" value="0">
+    </div>
+
+    <div class="field">
+        <label for="ahrs">ahrs:</label>
+        <input type="checkbox" id="ahrs" name="ahrs" value="1">
+        <input type="hidden" name="ahrs" value="0">
+    </div>
+
+    <div class="field">
+        <label for="quaternion">quaternion:</label>
+        <input type="checkbox" id="quaternion" name="quaternion" value="1">
+        <input type="hidden" name="quaternion" value="0">
+    </div>
+
+    <div class="field">
+        <label for="rate">rate:</label>
+        <input type="checkbox" id="rate" name="rate" value="1">
+        <input type="hidden" name="rate" value="0">
+    </div>
+
+    <div class="field">
+        <label for="time">time:</label>
+        <input type="checkbox" id="time" name="time" value="1">
+        <input type="hidden" name="time" value="0">
+    </div>
+
+    <div class="field">
+        <label for="temperature">temperature:</label>
+        <input type="checkbox" id="temperature" name="temperature" value="1">
+        <input type="hidden" name="temperature" value="0">
     </div>
 
     <div class="field">
@@ -22,43 +55,13 @@
     </div>
 
     <div class="field">
-        <label for="raw">raw:</label>
-        <input type="text" id="raw" name="raw" value="?" required>
-    </div>
-
-    <div class="field">
-        <label for="ahrs">ahrs:</label>
-        <input type="text" id="ahrs" name="ahrs" value="?" required>
-    </div>
-
-    <div class="field">
-        <label for="quaternion">quaternion:</label>
-        <input type="text" id="quaternion" name="quaternion" value="?" required>
-    </div>
-
-    <div class="field">
-        <label for="rate">rate:</label>
-        <input type="text" id="rate" name="rate" value="?" required>
-    </div>
-
-    <div class="field">
-        <label for="time">time:</label>
-        <input type="text" id="time" name="time" value="?" required>
-    </div>
-
-    <div class="field">
-        <label for="temperature">temperature:</label>
-        <input type="text" id="temperature" name="temperature" value="?" required>
-    </div>
-
-    <div class="field">
         <label for="declination">declination:</label>
         <input type="text" id="declination" name="declination" value="?" required>
     </div>
 
     <div class="field">
-        <label for="destination">destination:</label>
-        <input type="text" id="destination" name="destination" value="?" required>
+        <label for="address">address:</label>
+        <input type="text" id="address" name="address" value="?" required>
     </div>
 
     <div class="field">
@@ -76,16 +79,15 @@
     const response = await fetch("json");
     const data = await response.json();
     console.log(data);
-    document.getElementById("sensors").value = data["sensors"];
     document.getElementById("decimate").value = data["decimate"];
-    document.getElementById("raw").value = data["raw"];
-    document.getElementById("ahrs").value = data["ahrs"];
-    document.getElementById("quaternion").value = data["quaternion"];
-    document.getElementById("temperature").value = data["temperature"];
-    document.getElementById("rate").value = data["rate"];
-    document.getElementById("time").value = data["time"];
+    document.getElementById("raw").checked = data["raw"] == 1;
+    document.getElementById("ahrs").checked = data["ahrs"] == 1;
+    document.getElementById("quaternion").checked = data["quaternion"] == 1;
+    document.getElementById("temperature").checked = data["temperature"] == 1;
+    document.getElementById("rate").checked = data["rate"] == 1;
+    document.getElementById("time").checked = data["time"] == 1;
     document.getElementById("declination").value = data["declination"];
-    document.getElementById("destination").value = data["destination"];
+    document.getElementById("address").value = data["address"];
     document.getElementById("port").value = data["port"];
   }
   updateContent();

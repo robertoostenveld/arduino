@@ -1,5 +1,4 @@
 {
-	"sensors": 8,
 	"decimate": 2,
 	"raw": 1,
 	"ahrs": 1,
@@ -8,6 +7,6 @@
 	"time": 0,
 	"temperature": 0,
 	"declination": 1.5167,
-	"destination": "192.168.1.232",
+	"address": "192.168.1.232",
 	"port": 8000
 }

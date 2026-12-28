@@ -10,7 +10,7 @@
   that allows to monitor and change parameters.
 
   The status of the wifi connection, http server and the IMU data transmission
-  is indicated by a RDB led that blinks Red, Green or Blue.
+  is indicated by the color and blinking pattern of an RGB led.
 
 */
 
@@ -27,6 +27,7 @@
 #include "quaternionFilters.h"
 #include "webinterface.h"
 #include "rgb_led.h"
+#include "OSC.h"
 
 #define debugLevel 1  // 0 = silent, 1 = blink led, 2 = print on serial console
 
@@ -44,44 +45,22 @@ const char* host = "IMU-OSC";
 const char* version = __DATE__ " / " __TIME__;
 
 TCA9548A tca;
-MPU9250 mpu[MAX_SENSORS];
-MahonyQuaternion ahrs[MAX_SENSORS];  // either MahonyQuaternion or MadgwickQuaternion
-
-const char* const oscPrefix[MAX_SENSORS] = {
-  "/imu1", "/imu2", "/imu3", "/imu4", "/imu5", "/imu6", "/imu7", "/imu8"
-};
-enum OscMsg {
-  OSC_A,
-  OSC_G,
-  OSC_M,
-  OSC_Q,
-  OSC_ROLL,
-  OSC_YAW,
-  OSC_PITCH,
-  OSC_TEMP,
-  OSC_RATE,
-  OSC_TIME,
-  OSC_MSG_COUNT
-};
-const char* const oscSuffix[OSC_MSG_COUNT] = {
-  "/a", "/g", "/m", "/q", "/roll", "/yaw", "/pitch", "/temp", "/rate", "/time"
-};
-char oscAddress[MAX_SENSORS][OSC_MSG_COUNT][16];
+MPU9250 mpu[MAX_CHANNELS];
+MahonyQuaternion ahrs[MAX_CHANNELS];  // either MahonyQuaternion or MadgwickQuaternion
 
 // UDP destination address, these will be changed according to the configuration
 IPAddress outIp(192, 168, 1, 100);
 const unsigned int inPort = 9000;
 WiFiUDP Udp;
-static uint8_t txBuffer[512];
-static size_t txLength = 0;
 
 float rate = 0.0f;
-static float sensorRate[MAX_SENSORS];
-static uint32_t rateWindowStart[MAX_SENSORS];
-static uint16_t rateWindowCount[MAX_SENSORS];
+static bool sensorActive[MAX_CHANNELS];  // true for each multiplexer channel with a sensor
+static float sensorRate[MAX_CHANNELS];
+static uint32_t rateWindowStart[MAX_CHANNELS];
+static uint16_t rateWindowCount[MAX_CHANNELS];
 uint32_t Now = 0;
 uint32_t lastDisplay = 0;
-static uint16_t sampleCount[MAX_SENSORS];
+static uint16_t sampleCount[MAX_CHANNELS];
 
 // keep track of the timing of the web interface
 long tic_web = 0;
@@ -96,11 +75,7 @@ void setup() {
   Serial.print(__DATE__ " / " __TIME__);
   Serial.println("]");
 
-  for (int i = 0; i < MAX_SENSORS; i++) {
-    for (int j = 0; j < OSC_MSG_COUNT; j++) {
-      snprintf(oscAddress[i][j], sizeof(oscAddress[i][j]), "%s%s", oscPrefix[i], oscSuffix[j]);
-    }
-  }
+  oscInit();
 
   WiFi.hostname(host);
   WiFi.begin();
@@ -120,11 +95,13 @@ void setup() {
 
   ledInit();
 
+  defaultConfig();  // settings that are missing from config.json keep their default
   if (loadConfig()) {
     ledYellow();
     delay(1000);
   } else {
-    ledRed();
+    Serial.println("using the default configuration");
+    ledMagenta();
     delay(1000);
   }
 
@@ -208,20 +185,19 @@ void setup() {
     tic_web = millis();
     JsonDocument doc;
     JsonObject root = doc.to<JsonObject>();
-    N_CONFIG_TO_JSON(sensors, "sensors");
-    N_CONFIG_TO_JSON(decimate, "decimate");
     N_CONFIG_TO_JSON(raw, "raw");
     N_CONFIG_TO_JSON(ahrs, "ahrs");
     N_CONFIG_TO_JSON(quaternion, "quaternion");
     N_CONFIG_TO_JSON(temperature, "temperature");
     N_CONFIG_TO_JSON(rate, "rate");
     N_CONFIG_TO_JSON(time, "time");
+    N_CONFIG_TO_JSON(decimate, "decimate");
     F_CONFIG_TO_JSON(declination, "declination");
-    S_CONFIG_TO_JSON(destination, "destination");
+    S_CONFIG_TO_JSON(address, "address");
     N_CONFIG_TO_JSON(port, "port");
     root["version"] = version;
     root["uptime"] = long(millis() / 1000);
-    root["rate"] = rate;
+    root["sensorrate"] = rate;
     String str;
     serializeJson(doc, str);
     server.setContentLength(str.length());
@@ -251,8 +227,8 @@ void setup() {
   ledBlack();
   I2Cscan();
 
-  byte status = 0;
-  for (int i = 0; i < config.sensors; i++) {
+  for (int i = 0; i < MAX_CHANNELS; i++) {
+    bool fail = false;
     Serial.println("====================================================");
     Serial.print(F("initializing "));
     Serial.println(oscPrefix[i]);
@@ -292,9 +268,6 @@ void setup() {
       Serial.println("% of factory value");
       ledBlack();
 
-      // Calibrate gyro and accelerometers, load biases in bias registers
-      // mpu[i].calibrateMPU9250(mpu[i].gyroBias, mpu[i].accelBias);
-
       mpu[i].initMPU9250();
       // Initialize device for active mode read of acclerometer, gyroscope, and temperature
       Serial.println("MPU9250 initialized for active data mode....");
@@ -308,7 +281,7 @@ void setup() {
       Serial.println(0x48, HEX);
 
       if (d != 0x48) {
-        status++;
+        fail = true;
       }
 
       // Get magnetometer calibration from AK8963 ROM
@@ -331,14 +304,12 @@ void setup() {
 
     }  // if (c == 0x71)
     else {
-      status++;
+      fail = true;
     }
 
-    if (status) {
+    sensorActive[i] = !fail;
+    if (!sensorActive[i])
       Serial.println("not present");
-      config.sensors = i;  // the index starts at 0
-      break;
-    }
   }  // for each sensor
 #endif
 
@@ -361,61 +332,6 @@ bool readNewMagData(MPU9250& imu, int16_t* destination) {
   return true;
 }
 
-static void appendBytes(const uint8_t* data, size_t size) {
-  if (txLength + size > sizeof(txBuffer))
-    return;
-  memcpy(txBuffer + txLength, data, size);
-  txLength += size;
-}
-
-static void appendU32(uint32_t value) {
-  uint8_t b[4] = { (uint8_t)(value >> 24), (uint8_t)(value >> 16), (uint8_t)(value >> 8), (uint8_t)value };
-  appendBytes(b, sizeof(b));
-}
-
-static void appendOscMessage(const char* address, const float* values, uint8_t count) {
-  static const uint8_t zero = 0;
-  size_t msgStart = txLength;
-
-  appendU32(0);
-
-  size_t addrLen = strlen(address) + 1;
-  appendBytes((const uint8_t*)address, addrLen);
-  for (size_t pad = (4 - (addrLen & 3)) & 3; pad > 0; pad--)
-    appendBytes(&zero, 1);
-
-  uint8_t typeTag[8] = { ',' };
-  for (uint8_t i = 0; i < count; i++)
-    typeTag[1 + i] = 'f';
-  typeTag[1 + count] = 0;
-  appendBytes(typeTag, ((2 + count + 3) / 4) * 4);
-
-  for (uint8_t i = 0; i < count; i++) {
-    uint32_t bits;
-    memcpy(&bits, &values[i], sizeof(bits));
-    appendU32(bits);
-  }
-
-  uint32_t msgSize = txLength - msgStart - 4;
-  txBuffer[msgStart] = (uint8_t)(msgSize >> 24);
-  txBuffer[msgStart + 1] = (uint8_t)(msgSize >> 16);
-  txBuffer[msgStart + 2] = (uint8_t)(msgSize >> 8);
-  txBuffer[msgStart + 3] = (uint8_t)msgSize;
-}
-
-static void appendOscMessage(const char* address, float value) {
-  appendOscMessage(address, &value, 1);
-}
-
-static void beginBundle() {
-  static const uint8_t header[16] = {
-    '#', 'b', 'u', 'n', 'd', 'l', 'e', 0,
-    0, 0, 0, 0, 0, 0, 0, 1
-  };
-  txLength = 0;
-  appendBytes(header, sizeof(header));
-}
-
 void loop() {
 #ifdef ENABLE_WEBINTERFACE
   server.handleClient();
@@ -435,13 +351,14 @@ void loop() {
 
 #ifdef ENABLE_IMU
   bool sampled = false;
-  const int sensorCount = config.sensors;
   static int startIndex = 0;
 
-  for (int k = 0; k < sensorCount; k++) {
-    int i = startIndex + k;
-    if (i >= sensorCount)
-      i -= sensorCount;
+  for (int k = 0; k < MAX_CHANNELS; k++) {
+    // a different sensor goes first on each pass of loop(), to achieve an evenly distributed rate over all sensors
+    const int i = (startIndex + k) % MAX_CHANNELS;
+    if (!sensorActive[i])
+      continue;
+
     const float* q;
 
     tca.select(i);
@@ -580,9 +497,13 @@ void loop() {
 
         // The magnetic declination is the angle between magnetic north (the direction a compass needle points) and true north (geographic north along Earth's rotational axis).
         // See http://www.ngdc.noaa.gov/geomag-web/#declination
-        // Declination of SparkFun Electronics (40°05'26.6"N 105°11'05.9"W) is 8° 30' E  ± 0° 21' (or 8.5°) on 2016-07-19
-        // Declination in Nijmegen (51°50'31.7"N 5°51'34.0"E) is 1° 31' (or 1.5167°) on 2017-12-16
-        mpu[i].yaw -= config.declination;
+        // Declination of SparkFun Electronics (40°05'26.6"N 105°11'05.9"W) is 8°30' East (or 8.5°) on 2016-07-19
+        // Declination in Nijmegen (51°50'31.7"N 5°51'34.0"E) is 1°31' East (or 1.5167°) on 2017-12-16
+        mpu[i].yaw += config.declination;  // east is positive: true heading = magnetic heading + declination
+        if (mpu[i].yaw > 180.0f)
+          mpu[i].yaw -= 360.0f;
+        else if (mpu[i].yaw < -180.0f)
+          mpu[i].yaw += 360.0f;
 
         // Output the AHRS values over OSC
         if (sendThis) {
@@ -617,16 +538,19 @@ void loop() {
       if (config.time)
         appendOscMessage(oscAddress[i][OSC_TIME], Now / 1000000.0f);
 
-      Udp.beginPacket(outIp, config.port);
-      Udp.write(txBuffer, txLength);
-      Udp.endPacket();
+      sendBundle(Udp, outIp, config.port);
     }
 
   }  // for each sensor
 
-  startIndex++;
-  if (startIndex >= sensorCount)
-    startIndex = 0;
+  // continue with the next active sensor
+  for (int k = 1; k <= MAX_CHANNELS; k++) {
+    const int next = (startIndex + k) % MAX_CHANNELS;
+    if (sensorActive[next]) {
+      startIndex = next;
+      break;
+    }
+  }
 
   // the previous section was in micros, the following section is in millis
   Now = millis();
@@ -643,7 +567,9 @@ void loop() {
 
     if (debugLevel > 1) {
       Serial.println("------------------------------------------------------------------------------");
-      for (int i = 0; i < sensorCount; i++) {
+      for (int i = 0; i < MAX_CHANNELS; i++) {
+        if (!sensorActive[i])
+          continue;
         // Print acceleration values in milligs!
         Serial.print(oscPrefix[i]);
         Serial.print(" ax: ");

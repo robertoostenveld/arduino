@@ -146,7 +146,8 @@ void MPU9250::updateTime() {
   Now = micros();
 
   // Set integration time by time elapsed since last filter update
-  deltat = ((Now - lastUpdate) / 1000000.0f);
+  // there is no previous update to measure from on the first call
+  deltat = lastUpdate ? ((Now - lastUpdate) / 1000000.0f) : 0.0f;
   lastUpdate = Now;
 
   sum += deltat;  // sum for averaging filter update rate

@@ -16,7 +16,7 @@
 #error ArduinoJson version 7 is required
 #endif
 
-#define MAX_SENSORS 8
+#define MAX_CHANNELS 8
 
 /* these are for integer numbers */
 #define N_JSON_TO_CONFIG(x, y) { if (root[y].is<int>()) { config.x = root[y].as<int>(); } }
@@ -34,16 +34,15 @@
 #define S_KEYVAL_TO_CONFIG(x, y) { if (server.hasArg(y)) { String str = server.arg(y); strncpy(config.x, str.c_str(), sizeof(config.x) - 1); config.x[sizeof(config.x) - 1] = '\0'; } }
 
 struct Config {
-  int sensors;
-  int decimate;
   int raw;
   int ahrs;
   int quaternion;
   int temperature;
   int rate;
   int time;
+  int decimate;
   float declination;
-  char destination[32];
+  char address[32];
   int port;
 };
 
@@ -53,7 +52,7 @@ bool defaultConfig(void);
 bool loadConfig(void);
 bool saveConfig(void);
 void validateConfig(void);
-void parseDestination(void);
+void parseAddress(void);
 
 void handleUpdate1(void);
 void handleUpdate2(void);
@@ -64,6 +63,5 @@ void handleRedirect(const char *);
 bool handleStaticFile(String);
 bool handleStaticFile(const char *);
 void handleJSON();
-void handleFileUpload();  // https://tttapa.github.io/ESP8266/Chap12%20-%20Uploading%20to%20Server.html
 
 #endif
