@@ -37,11 +37,18 @@ int32_t encoder_value[2][8];  // separate values for MIDI channel 1 and 2
 bool button[8];               // button states for each encoder knob
 bool lastbutton[8];
 bool running = false;  // determines the color of the built-in LED
-
 bool flashing = false;
 uint32_t flash_start = 0;
 
-// show yellow after sending, updateLed() returns it to red or green
+// red during setup, green when running
+void setLedColor() {
+  if (!running)
+    M5.Led.setAllColor(255, 0, 0);
+  else
+    M5.Led.setAllColor(0, 255, 0);
+} // setLedColor
+
+// blink yellow after sending MIDI message, updateLed() returns it to the status color
 void flashLed() {
   M5.Led.setAllColor(255, 255, 0);
   flashing = true;
@@ -50,7 +57,7 @@ void flashLed() {
 
 void updateLed() {
   if (flashing && millis() - flash_start >= LED_FLASH) {
-    M5.Led.setAllColor(running ? 0 : 255, running ? 255 : 0, 0);
+    setLedColor();
     flashing = false;
   }
 } // updateLed
@@ -146,9 +153,9 @@ void setup() {
   auto cfg = M5.config();
   cfg.serial_baudrate = 115200;
   M5.begin(cfg);
+  Serial.println("setup start");
   M5.Led.setBrightness(64);
   M5.Led.setAllColor(255, 0, 0);  // red while setting up
-  Serial.println("setup start");
 
   // start MIDI before probing, so that it does not depend on a unit being connected
   Control_Surface.begin();
@@ -199,7 +206,7 @@ void setup() {
   } // which device
 
   running = true;
-  M5.Led.setAllColor(0, 255, 0);  // green when running
+  setLedColor();  // green
   Serial.println("setup done");
 } // setup
 

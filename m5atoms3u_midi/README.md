@@ -1,4 +1,4 @@
-# M5AtomS3U + 8Angle/8Encoder MIDI Controller
+# M5AtomS3U + 8Angle/8Encoder USB MIDI controller
 
 M5AtomS3U sketch that auto-detects an M5Stack 8Angle or 8Encoder unit on the Grove I2C port (G1/G2) and sends MIDI CC messages over USB.
 
@@ -11,3 +11,5 @@ M5AtomS3U sketch that auto-detects an M5Stack 8Angle or 8Encoder unit on the Gro
   - with the 8Encoder, sets all values to 0 on both MIDI channels (blackout).
   - with the 8Angle, resends the current knob positions on the selected MIDI channel.
 - Requires USB Mode and the Upload Mode to be set to "USB-OTG (TinyUSB)" for USB MIDI.
+
+The M5AtomS3U LED shows the status: red during setup (blinking if no unit is found), green when running, and a yellow flash when MIDI is sent.
